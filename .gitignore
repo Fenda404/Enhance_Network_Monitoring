@@ -1,0 +1,35 @@
+# Visual Studio / .NET
+.vs/
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+
+# Python Agent Virtual Environment
+Monitoring.Agent/env/
+Monitoring.Agent/.venv/
+Monitoring.Agent/venv/
+__pycache__/
+*.py[cod]
+
+# Private RSA keys, dynamic enrollment state, and TLS certificates (never commit!)
+Monitoring.Agent/keys/*.pem
+Monitoring.Agent/keys/.enrolled
+Monitoring.Server/keys/*.pem
+Monitoring.Server/keys/agents/*.pem
+Monitoring.Server/keys/enrolled_agents.json
+*.pfx
+*.key
+*.env
+.env
+appsettings.Local.json
+Monitoring.Server/appsettings.Local.json
+Monitoring.WPF/appsettings.Local.json
+Monitoring.Agent/buffer/
+Monitoring.Agent/*.db

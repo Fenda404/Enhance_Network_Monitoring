@@ -1,0 +1,245 @@
+﻿
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Monitoring SignalR Test</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #1e1e1e;
+            color: #eeeeee;
+            padding: 25px;
+        }
+
+        input, button {
+            padding: 10px;
+            margin: 5px;
+            border-radius: 5px;
+            border: none;
+        }
+
+        input {
+            width: 320px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        #logs {
+            background: #252526;
+            border: 1px solid #444;
+            padding: 15px;
+            min-height: 350px;
+            max-height: 500px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .connected {
+            color: #4ade80;
+        }
+
+        .disconnected {
+            color: #f87171;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>Network Monitoring - SignalR Test</h2>
+
+    <div>
+        <label>Server URL:</label>
+        <input id="serverUrl"
+               placeholder="https://localhost:7029">
+    </div>
+
+    <div>
+        <label>Dashboard API Key / JWT:</label>
+        <input id="apiKeyInput"
+               type="password"
+               value="DEV-ONLY-CHANGE-THIS-DASHBOARD-KEY-7ef8e1e3a5b14d51"
+               placeholder="Enter Dashboard API Key or JWT">
+        <button type="button" onclick="toggleApiKey()">Show/Hide</button>
+    </div>
+
+    <div>
+        <button onclick="connectHub()">Connect</button>
+        <button onclick="disconnectHub()">Disconnect</button>
+        <button onclick="pingServer()">Ping Server</button>
+        <button onclick="clearLogs()">Clear Logs</button>
+    </div>
+
+    <h3 id="connectionStatus" class="disconnected">
+        Disconnected
+    </h3>
+
+    <h3>Received Events</h3>
+
+    <pre id="logs"></pre>
+
+    <script>let connection = null;
+
+        const logs = document.getElementById("logs");
+        const status = document.getElementById("connectionStatus");
+
+        function log(message, data = null) {
+            const time = new Date().toLocaleTimeString();
+
+            let output = `[${time}] ${message}`;
+
+            if (data !== null) {
+                output += "\n" + JSON.stringify(data, null, 2);
+            }
+
+            logs.textContent += output + "\n\n";
+            logs.scrollTop = logs.scrollHeight;
+        }
+
+        function updateStatus(message, connected) {
+            status.textContent = message;
+
+            status.className = connected
+                ? "connected"
+                : "disconnected";
+        }
+
+        function toggleApiKey() {
+            const input = document.getElementById("apiKeyInput");
+            input.type = input.type === "password" ? "text" : "password";
+        }
+
+        async function connectHub() {
+            if (connection &&
+                connection.state !== signalR.HubConnectionState.Disconnected) {
+                log("Connection is already active.");
+                return;
+            }
+
+            const serverUrl = document
+                .getElementById("serverUrl")
+                .value
+                .trim()
+                .replace(/\/+$/, "");
+
+            const apiKey = document.getElementById("apiKeyInput").value.trim();
+
+            if (!serverUrl) {
+                log("Please enter the Monitoring Server URL.");
+                return;
+            }
+
+            if (typeof signalR === "undefined") {
+                log("SignalR JavaScript library was not loaded.");
+                return;
+            }
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl(serverUrl + "/monitoringHub", {
+                    accessTokenFactory: () => apiKey,
+                    withCredentials: true
+                })
+                .withAutomaticReconnect()
+                .configureLogging(signalR.LogLevel.Information)
+                .build();
+
+            // =====================================
+            // METRIC UPDATED
+            // =====================================
+
+            connection.on("MetricUpdated", data => {
+                log("MetricUpdated", data);
+            });
+
+            // =====================================
+            // AGENT STATUS CHANGED
+            // =====================================
+
+            connection.on("AgentStatusChanged", data => {
+                log("AgentStatusChanged", data);
+            });
+
+            // =====================================
+            // ALERT UPDATED
+            // =====================================
+
+            connection.on("AlertUpdated", data => {
+                log("AlertUpdated", data);
+            });
+
+            connection.onreconnecting(error => {
+                updateStatus("Reconnecting...", false);
+                log("SignalR reconnecting.", error?.message);
+            });
+
+            connection.onreconnected(connectionId => {
+                updateStatus("Connected", true);
+                log("SignalR reconnected.", connectionId);
+            });
+
+            connection.onclose(error => {
+                updateStatus("Disconnected", false);
+                log("SignalR connection closed.", error?.message);
+            });
+
+            try {
+                await connection.start();
+
+                updateStatus("Connected", true);
+
+                log("Connected to MonitoringHub.");
+
+            } catch (error) {
+                updateStatus("Connection failed", false);
+                log("Connection error.", error.message);
+            }
+        }
+
+        async function disconnectHub() {
+            if (!connection) {
+                log("No active connection.");
+                return;
+            }
+
+            try {
+                await connection.stop();
+                log("Disconnected successfully.");
+            } catch (error) {
+                log("Disconnect error.", error.message);
+            }
+
+            updateStatus("Disconnected", false);
+        }
+
+        async function pingServer() {
+            if (!connection ||
+                connection.state !== signalR.HubConnectionState.Connected) {
+                log("Please connect to the Hub first.");
+                return;
+            }
+
+            try {
+                const result = await connection.invoke("Ping");
+
+                log("Ping successful. Server UTC time:", result);
+
+            } catch (error) {
+                log("Ping failed.", error.message);
+            }
+        }
+
+        function clearLogs() {
+            logs.textContent = "";
+        }</script>
+
+</body>
+</html>
