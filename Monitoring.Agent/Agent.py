@@ -39,6 +39,13 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 CONFIG_PATH = BASE_DIR / "config.json"
 PSS_SALT_BYTES = 32  # Matches .NET 8 RSASignaturePadding.Pss with SHA-256 (hLen = 32)
 MAX_REMEMBERED_COMMANDS = 256
@@ -150,6 +157,12 @@ def load_config() -> dict[str, Any]:
             "Khi dùng agentId='AUTO', bắt buộc bật 'autoEnroll': true và cấu hình 'enrollmentToken'."
         )
 
+    raw_ca = str(config.get("tlsCaFile", "")).strip()
+    resolved_ca = ""
+    if raw_ca:
+        ca_path = Path(raw_ca)
+        resolved_ca = str(ca_path if ca_path.is_absolute() else (BASE_DIR / ca_path))
+
     normalized = {
         "agentId": raw_agent_id,
         "keyId": raw_key_id,
@@ -170,8 +183,8 @@ def load_config() -> dict[str, Any]:
         "maxDecompressedBytes": max_decompressed_bytes,
         "serverPublicKeyPath": BASE_DIR / require_string(config, "serverPublicKeyPath"),
         "agentPrivateKeyPath": BASE_DIR / require_string(config, "agentPrivateKeyPath"),
-        "useTls": bool(config.get("useTls", False)),
-        "tlsCaFile": str(config.get("tlsCaFile", "")).strip(),
+        "useTls": bool(config.get("useTls", True)),
+        "tlsCaFile": resolved_ca,
         "tlsServerName": str(config.get("tlsServerName", "")).strip(),
         "maxProcesses": int(config.get("maxProcesses", 10)),
         "services": config.get("services", []),
@@ -180,13 +193,16 @@ def load_config() -> dict[str, Any]:
 
     if not normalized["serverPublicKeyPath"].is_file():
         raise AgentConfigError(
-            "Chưa có server_public.pem. Hãy chép server_public.pem từ Server hoặc chạy generate_dev_keys.py."
+            "Chưa có server_public.pem. Vui lòng chạy lại bộ cài đặt Agent hoặc sao chép keys/server_public.pem từ Server."
+        )
+    if normalized["useTls"] and normalized["tlsCaFile"] and not Path(normalized["tlsCaFile"]).is_file():
+        raise AgentConfigError(
+            f"Chưa có chứng chỉ xác thực Server (tlsCaFile): {normalized['tlsCaFile']}"
         )
     if not normalized["agentPrivateKeyPath"].is_file():
         if not (auto_enroll and enrollment_token):
             raise AgentConfigError(
-                "Chưa có agent_private.pem. Hãy cấu hình 'enrollmentToken' + 'autoEnroll': true để tự sinh khóa & đăng ký, "
-                "hoặc chạy generate_dev_keys.py."
+                "Chưa có agent_private.pem. Hãy cấu hình 'enrollmentToken' + 'autoEnroll': true để tự sinh khóa & đăng ký."
             )
     if not 1 <= normalized["maxProcesses"] <= 50:
         raise AgentConfigError("maxProcesses phải từ 1 đến 50.")
@@ -239,6 +255,7 @@ def create_connection(config: dict[str, Any]) -> socket.socket:
     if not config["useTls"]:
         return raw
     context = ssl.create_default_context(cafile=config["tlsCaFile"] or None)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     server_name = config["tlsServerName"] or config["serverHost"]
     try:
         return context.wrap_socket(raw, server_hostname=server_name)
@@ -1633,6 +1650,7 @@ async def open_async_connection(
     server_hostname = None
     if config["useTls"]:
         ssl_ctx = ssl.create_default_context(cafile=config["tlsCaFile"] or None)
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         server_hostname = config["tlsServerName"] or config["serverHost"]
 
     return await asyncio.wait_for(

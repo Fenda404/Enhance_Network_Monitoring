@@ -190,6 +190,13 @@
       $("ramBytesText").textContent = `${usedGb} / ${totGb} GB`;
       state.agentDetail = curAgent;
       renderSubtab();
+    } else {
+      state.selectedAgentId = null;
+      state.agentDetail = null;
+      updateGauge("cpuGaugeArc", "cpuGaugeText", "cpuStatusBadge", "CPU", 0);
+      updateGauge("ramGaugeArc", "ramGaugeText", "ramStatusBadge", "RAM", 0);
+      $("ramBytesText").textContent = "0 / 0 GB";
+      renderSubtab();
     }
 
     $("overviewNodesTbody").innerHTML = state.agents.map((a) => `
@@ -221,7 +228,11 @@
     `).join("");
 
     const isAdmin = state.role.toLowerCase() === "admin";
-    document.querySelectorAll(".admin-only").forEach((el) => { el.disabled = !isAdmin; });
+    const hasAgent = Boolean(state.selectedAgentId);
+    document.querySelectorAll(".admin-only").forEach((el) => {
+      el.disabled = !isAdmin || !hasAgent;
+    });
+    if ($("exportCsvBtn")) $("exportCsvBtn").disabled = !hasAgent;
     $("diagLastUpd").textContent = state.lastUpdatedAt ? fmtDateTime(state.lastUpdatedAt) : "—";
   }
 
@@ -241,7 +252,13 @@
     let filtered = state.alerts.filter((a) => state.showResolved || !a.isResolved);
     if (state.alertFilter === "CRITICAL") filtered = filtered.filter((a) => String(a.severity).toUpperCase() === "CRITICAL");
     else if (state.alertFilter === "WARNING") filtered = filtered.filter((a) => String(a.severity).toUpperCase() === "WARNING");
-    else if (state.alertFilter === "NEW_AGENT") filtered = filtered.filter((a) => String(a.alertType).toUpperCase() === "SYSTEM");
+    else if (state.alertFilter === "NEW_AGENT") {
+      filtered = filtered.filter((a) => {
+        const at = String(a.alertType || "").toUpperCase();
+        const sev = String(a.severity || "").toUpperCase();
+        return at === "SYSTEM" || sev === "INFO";
+      });
+    }
 
     $("alertsCenterTbody").innerHTML = filtered.map((a) => `
       <tr>
@@ -292,11 +309,14 @@
     } else if (state.activeSubtab === "Processes") {
       const procs = d.topProcesses || [];
       box.innerHTML = `<table><thead><tr><th>PID</th><th>PROCESS NAME</th><th>CPU %</th><th>RAM %</th><th>RAM (MB)</th></tr></thead><tbody>` +
-        procs.map((p) => `<tr>
+        procs.map((p) => {
+          const mb = p.memoryMb != null ? Number(p.memoryMb) : (Number(p.memoryBytes || 0) / (1024 * 1024));
+          return `<tr>
           <td>${p.pid}</td><td><b>${esc(p.name)}</b></td>
           <td>${Number(p.cpuPercent || 0).toFixed(1)}%</td><td>${Number(p.memoryPercent || 0).toFixed(1)}%</td>
-          <td>${(Number(p.memoryBytes || 0) / (1024 * 1024)).toFixed(1)} MB</td>
-        </tr>`).join("") + `</tbody></table>`;
+          <td>${mb.toFixed(1)} MB</td>
+        </tr>`;
+        }).join("") + `</tbody></table>`;
     } else if (state.activeSubtab === "NetIf") {
       const ifs = d.networkInterfaces || [];
       box.innerHTML = `<table><thead><tr><th>INTERFACE</th><th>STATE</th><th>UPLOAD (B/s)</th><th>DOWNLOAD (B/s)</th><th>TOTAL SENT</th><th>TOTAL RECV</th></tr></thead><tbody>` +
@@ -304,7 +324,7 @@
           <td><b>${esc(n.name)}</b></td>
           <td class="${n.isUp ? "text-green" : "text-red"}">${n.isUp ? "UP" : "DOWN"}</td>
           <td>${Number(n.uploadBytesPerSecond || 0).toFixed(0)}</td><td>${Number(n.downloadBytesPerSecond || 0).toFixed(0)}</td>
-          <td>${Number(n.bytesSentTotal || 0).toLocaleString()}</td><td>${Number(n.bytesRecvTotal || 0).toLocaleString()}</td>
+          <td>${Number(n.bytesSent ?? n.bytesSentTotal ?? 0).toLocaleString()}</td><td>${Number(n.bytesReceived ?? n.bytesRecvTotal ?? 0).toLocaleString()}</td>
         </tr>`).join("") + `</tbody></table>`;
     }
   }
@@ -324,7 +344,20 @@
 
   // ---------------- DATA LOADING ----------------
   async function loadHistoryCharts() {
-    if (!state.selectedAgentId || !state.telemetryChart) return;
+    if (!state.telemetryChart || !state.networkChart) return;
+    if (!state.selectedAgentId) {
+      state.telemetryChart.data.labels = [];
+      state.telemetryChart.data.datasets.forEach((d) => { d.data = []; });
+      state.telemetryChart.update();
+      state.networkChart.data.labels = [];
+      state.networkChart.data.datasets.forEach((d) => { d.data = []; });
+      state.networkChart.update();
+      $("statCpuCur").textContent = "0.00%";
+      $("statCpuMin").textContent = "0.00%";
+      $("statCpuMax").textContent = "0.00%";
+      $("statAvgCombo").textContent = "0.0% / 0.0%";
+      return;
+    }
     const to = new Date();
     const from = new Date(to.getTime() - state.hours * 3600 * 1000);
     const res = await apiFetch(`/api/metrics/${encodeURIComponent(state.selectedAgentId)}?fromUtc=${encodeURIComponent(from.toISOString())}&toUtc=${encodeURIComponent(to.toISOString())}&page=1&pageSize=120`);
@@ -370,10 +403,15 @@
   }
 
   async function refreshAll() {
+    const rBtn = $("refreshBtn");
+    if (rBtn) rBtn.disabled = true;
     try {
+      const alertsPath = state.showResolved
+        ? "/api/alerts?page=1&pageSize=150"
+        : "/api/alerts?isResolved=false&page=1&pageSize=150";
       const [agents, alerts, audit] = await Promise.all([
         apiFetch("/api/agents"),
-        apiFetch("/api/alerts?page=1&pageSize=100"),
+        apiFetch(alertsPath),
         apiFetch("/api/audit?take=100"),
       ]);
       state.agents = agents || [];
@@ -387,6 +425,8 @@
       setStatus("Synchronized with Monitoring.Server");
     } catch (err) {
       setStatus(`Refresh error: ${err.message}`, true);
+    } finally {
+      if (rBtn) rBtn.disabled = false;
     }
   }
 
@@ -432,6 +472,8 @@
           networkInterfaces: m.networkInterfaces && m.networkInterfaces.length ? m.networkInterfaces : state.agents[idx].networkInterfaces,
           isOnline: true, lastSeen: m.timestamp,
         });
+      } else {
+        refreshAll();
       }
       state.lastUpdatedAt = new Date().toISOString();
       renderSummary();
@@ -463,7 +505,8 @@
       refreshAll();
     });
     conn.on("CommandAckReceived", (ack) => {
-      $("lastCmdStatus").textContent = `[${fmtTime(ack.acknowledgedAtUtc)}] ACK from ${ack.agentId} | ${ack.commandType} => ${ack.status}: ${ack.message}`;
+      const ts = ack.executedAtUtc ?? ack.acknowledgedAtUtc;
+      $("lastCmdStatus").textContent = `[${fmtTime(ts)}] ACK from ${ack.agentId} | ${ack.commandType} => ${ack.status}: ${ack.message}`;
       refreshAll();
     });
 
@@ -481,7 +524,11 @@
 
   // ---------------- ACTIONS ----------------
   async function sendRemoteCommand(cmdType, parameters = {}) {
-    if (!state.selectedAgentId) return;
+    if (!state.selectedAgentId) {
+      $("lastCmdStatus").textContent = "Select an Agent before sending a command.";
+      setStatus("Select an Agent before sending a command.", true);
+      return;
+    }
     $("lastCmdStatus").textContent = `Sending encrypted ${cmdType} to ${state.selectedAgentId}...`;
     try {
       const res = await apiFetch(`/api/agents/${encodeURIComponent(state.selectedAgentId)}/commands`, {
@@ -496,7 +543,10 @@
   }
 
   async function exportCsv() {
-    if (!state.selectedAgentId) return;
+    if (!state.selectedAgentId) {
+      setStatus("Select an Agent before exporting CSV.", true);
+      return;
+    }
     setStatus(`Exporting CSV for ${state.selectedAgentId}...`);
     const to = new Date();
     const from = new Date(to.getTime() - state.hours * 3600 * 1000);
@@ -527,9 +577,11 @@
     }
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    const objUrl = URL.createObjectURL(blob);
+    a.href = objUrl;
     a.download = `${state.selectedAgentId}_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
     setStatus(`Exported ${rows.length} metric rows to CSV.`);
   }
 
@@ -583,7 +635,7 @@
   async function enterDashboard() {
     $("loginOverlay").classList.add("hidden");
     $("appShell").classList.remove("hidden");
-    $("userRoleLabel").textContent = `User: ${state.username} (${state.role}) • Web Host Any`;
+    $("userRoleLabel").textContent = `User: ${state.username} (${state.role})`;
     initCharts();
     await refreshAll();
     await startSignalR();
@@ -592,17 +644,26 @@
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("loginError").classList.add("hidden");
+    const loginBtn = $("loginBtn");
+    const username = $("usernameInput").value.trim();
+    const password = $("passwordInput").value;
+    if (!username || !password) {
+      $("loginError").textContent = "Please enter Username and Password.";
+      $("loginError").classList.remove("hidden");
+      return;
+    }
     state.serverUrl = normalizeServerInput($("serverUrlInput").value);
     $("serverUrlInput").value = state.serverUrl;
     state.mode = $("transportModeSelect").value;
+    if (loginBtn) loginBtn.disabled = true;
     try {
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ username: $("usernameInput").value.trim(), password: $("passwordInput").value }),
+        body: JSON.stringify({ username, password }),
       });
       state.token = res.token;
       state.role = res.role || "Viewer";
-      state.username = res.username || $("usernameInput").value.trim();
+      state.username = res.username || username;
       sessionStorage.setItem("np_web_auth", JSON.stringify({
         serverUrl: state.serverUrl, mode: state.mode, token: state.token, role: state.role, username: state.username,
       }));
@@ -610,6 +671,8 @@
     } catch (err) {
       $("loginError").textContent = err.message;
       $("loginError").classList.remove("hidden");
+    } finally {
+      if (loginBtn) loginBtn.disabled = false;
     }
   });
 
@@ -626,6 +689,10 @@
       ["Overview", "Nodes", "Alerts", "Connection", "Audit"].forEach((s) => {
         $(`view${s}`).classList.toggle("hidden", s !== state.activeSection);
       });
+      if (state.activeSection === "Overview") {
+        if (state.telemetryChart) state.telemetryChart.resize();
+        if (state.networkChart) state.networkChart.resize();
+      }
     });
   });
 
@@ -660,22 +727,27 @@
     sendRemoteCommand("SET_INTERVAL", { intervalSeconds: $("intervalSelect").value });
   });
 
-  $("revokeKeyBtn").addEventListener("click", async () => {
-    if (!state.selectedAgentId || !confirm(`Revoke RSA key for ${state.selectedAgentId}?`)) return;
+  $("revokeDeleteAgentBtn").addEventListener("click", async () => {
+    if (!state.selectedAgentId) {
+      $("lastCmdStatus").textContent = "Select an Agent before revoking key & deleting.";
+      setStatus("Select an Agent first.", true);
+      return;
+    }
+    const targetId = state.selectedAgentId;
+    if (!confirm(`Revoke RSA key, disconnect active TCP session, and permanently delete ${targetId}?`)) return;
+    const btn = $("revokeDeleteAgentBtn");
+    btn.disabled = true;
     try {
-      await apiFetch(`/api/agents/${encodeURIComponent(state.selectedAgentId)}/key`, { method: "DELETE" });
-      $("lastCmdStatus").textContent = `RSA key revoked for ${state.selectedAgentId}.`;
+      await apiFetch(`/api/agents/${encodeURIComponent(targetId)}`, { method: "DELETE" });
+      $("lastCmdStatus").textContent = `Revoked RSA key & deleted agent ${targetId}.`;
+      setStatus(`Revoked key & deleted agent ${targetId}.`);
       await refreshAll();
-    } catch (err) { $("lastCmdStatus").textContent = err.message; }
-  });
-
-  $("deleteAgentBtn").addEventListener("click", async () => {
-    if (!state.selectedAgentId || !confirm(`Permanently delete ${state.selectedAgentId}?`)) return;
-    try {
-      await apiFetch(`/api/agents/${encodeURIComponent(state.selectedAgentId)}`, { method: "DELETE" });
-      $("lastCmdStatus").textContent = `Deleted agent ${state.selectedAgentId}.`;
-      await refreshAll();
-    } catch (err) { $("lastCmdStatus").textContent = err.message; }
+    } catch (err) {
+      $("lastCmdStatus").textContent = `Revoke & Delete failed: ${err.message}`;
+      setStatus(`Revoke & Delete failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.addEventListener("click", async (e) => {
@@ -689,14 +761,21 @@
     }
     const rbtn = e.target.closest("[data-resolve-alert]");
     if (rbtn) {
+      rbtn.disabled = true;
       try {
         await apiFetch(`/api/alerts/${rbtn.dataset.resolveAlert}/resolve`, { method: "PUT" });
         await refreshAll();
-      } catch (err) { setStatus(`Resolve failed: ${err.message}`, true); }
+      } catch (err) {
+        rbtn.disabled = false;
+        setStatus(`Resolve failed: ${err.message}`, true);
+      }
     }
   });
 
-  $("showResolvedChk").addEventListener("change", (e) => { state.showResolved = e.target.checked; renderAlerts(); });
+  $("showResolvedChk").addEventListener("change", async (e) => {
+    state.showResolved = e.target.checked;
+    await refreshAll();
+  });
   document.querySelectorAll(".filter-btn").forEach((b) => {
     b.addEventListener("click", () => {
       state.alertFilter = b.dataset.sev;
@@ -706,7 +785,10 @@
   });
 
   $("pingServerBtn").addEventListener("click", async () => {
-    if (!state.hubConn) return;
+    if (!state.hubConn || state.hubConn.state !== signalR.HubConnectionState.Connected) {
+      $("diagPingRes").textContent = "Ping failed: SignalR is disconnected. Click Reconnect SignalR first.";
+      return;
+    }
     const t0 = performance.now();
     try {
       const serverUtc = await state.hubConn.invoke("Ping");
@@ -714,8 +796,20 @@
       $("diagPingRes").textContent = `OK — RTT ${rtt} ms (Server UTC: ${new Date(serverUtc).toLocaleTimeString()})`;
     } catch (err) { $("diagPingRes").textContent = `Ping failed: ${err.message}`; }
   });
-  $("reconnectBtn").addEventListener("click", startSignalR);
-  $("disconnectBtn").addEventListener("click", async () => { if (state.hubConn) await state.hubConn.stop(); });
+  $("reconnectBtn").addEventListener("click", async () => {
+    const btn = $("reconnectBtn");
+    btn.disabled = true;
+    try { await startSignalR(); await refreshAll(); }
+    finally { btn.disabled = false; }
+  });
+  $("disconnectBtn").addEventListener("click", async () => {
+    if (state.hubConn) {
+      try { await state.hubConn.stop(); }
+      finally { setConnUi("Disconnected", false); }
+    } else {
+      setConnUi("Disconnected", false);
+    }
+  });
 
   bootApp();
 })();

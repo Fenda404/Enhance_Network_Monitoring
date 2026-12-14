@@ -29,4 +29,10 @@
     <ProjectReference Include="..\Monitoring.Shared\Monitoring.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="certs\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="keys\server_private.pem" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="keys\enrolled_agents.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

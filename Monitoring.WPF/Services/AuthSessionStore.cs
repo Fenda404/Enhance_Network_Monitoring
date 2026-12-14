@@ -17,10 +17,10 @@ public sealed class AuthSessionStore
         Role = string.IsNullOrWhiteSpace(role) ? "Viewer" : role;
     }
 
-    public void SetApiKeyFallback(string apiKey)
+    public void Clear()
     {
-        Token = apiKey ?? string.Empty;
-        Username = "api-key";
-        Role = "Admin";
+        Token = string.Empty;
+        Username = string.Empty;
+        Role = "Viewer";
     }
 }

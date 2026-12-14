@@ -1,5 +1,8 @@
-﻿
-using System;
+﻿using System;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,7 +10,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Monitoring.WPF.Services;
 using Monitoring.WPF.ViewModels;
-
 
 namespace Monitoring.WPF
 {
@@ -25,16 +27,11 @@ namespace Monitoring.WPF
                     .ConfigureAppConfiguration((context, config) =>
                     {
                         config.SetBasePath(AppContext.BaseDirectory);
-
-                        config.AddJsonFile(
-                            "appsettings.json",
-                            optional: false,
-                            reloadOnChange: true);
+                        config.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
                         config.AddEnvironmentVariables();
                     })
                     .ConfigureLogging(logging =>
                     {
-                        // Avoid EventLogLoggerProvider on Windows (can throw PlatformNotSupportedException).
                         logging.ClearProviders();
                         logging.AddDebug();
                         logging.AddConsole();
@@ -43,47 +40,34 @@ namespace Monitoring.WPF
                     {
                         IConfiguration configuration = context.Configuration;
 
-                        string apiBaseUrl =
-                            configuration["Monitoring:ApiBaseUrl"]
-                            ?? throw new InvalidOperationException(
-                                "Missing Monitoring:ApiBaseUrl configuration.");
+                        string apiBaseUrl = configuration["Monitoring:ApiBaseUrl"] ?? "https://localhost:7029/";
+                        string trustedCaPath = configuration["Monitoring:TrustedCaPath"] ?? "certs/monitoring_ca.crt";
+                        int timeoutSeconds = configuration.GetValue("Monitoring:RequestTimeoutSeconds", 30);
 
-                        string hubUrl =
-                            configuration["Monitoring:HubUrl"]
-                            ?? throw new InvalidOperationException(
-                                "Missing Monitoring:HubUrl configuration.");
-
-                        int timeoutSeconds =
-                            configuration.GetValue<int>(
-                                "Monitoring:RequestTimeoutSeconds", 30);
-                        string apiKey = configuration["Monitoring:ApiKey"] ?? string.Empty;
-
+                        services.AddSingleton(new MonitoringEndpointContext(apiBaseUrl, trustedCaPath));
                         services.AddSingleton<AuthSessionStore>();
+                        services.AddTransient<BearerTokenHandler>();
 
-                        // HTTP API Client
                         services.AddHttpClient<MonitoringApiClient>(client =>
                         {
-                            client.BaseAddress = new Uri(apiBaseUrl);
                             client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
-                            if (!string.IsNullOrWhiteSpace(apiKey))
-                            {
-                                client.DefaultRequestHeaders.Authorization =
-                                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
-                            }
-                        });
+                        })
+                        .ConfigurePrimaryHttpMessageHandler(sp =>
+                            sp.GetRequiredService<MonitoringEndpointContext>().CreateHttpHandler())
+                        .AddHttpMessageHandler<BearerTokenHandler>();
 
-                        // SignalR Client (uses Authorization Bearer header via AuthSessionStore)
                         services.AddSingleton<MonitoringHubClient>(provider =>
                         {
-                            var logger = provider.GetRequiredService<
-                                Microsoft.Extensions.Logging.ILogger<MonitoringHubClient>>();
+                            var logger = provider.GetRequiredService<ILogger<MonitoringHubClient>>();
                             var authStore = provider.GetRequiredService<AuthSessionStore>();
+                            var endpointContext = provider.GetRequiredService<MonitoringEndpointContext>();
 
                             return new MonitoringHubClient(
-                                new Uri(hubUrl),
+                                endpointContext,
                                 () => authStore.Token,
                                 logger);
                         });
+
                         services.AddTransient<LoginWindow>();
                         services.AddTransient<MainViewModel>();
                         services.AddTransient<MainWindow>();
@@ -93,6 +77,32 @@ namespace Monitoring.WPF
                 await _host.StartAsync();
 
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                await RunSessionLoopAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"Unable to start Realtime Networking Monitoring:\n\n{ex.Message}",
+                    "Startup Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+
+                Shutdown();
+            }
+        }
+
+        private async Task RunSessionLoopAsync()
+        {
+            if (_host == null)
+                return;
+
+            while (true)
+            {
+                var authStore = _host.Services.GetRequiredService<AuthSessionStore>();
+                var apiClient = _host.Services.GetRequiredService<MonitoringApiClient>();
+                authStore.Clear();
+                apiClient.SetBearerToken(string.Empty);
+
                 var loginWindow = _host.Services.GetRequiredService<LoginWindow>();
                 bool? loggedIn = loginWindow.ShowDialog();
                 if (loggedIn != true)
@@ -101,22 +111,19 @@ namespace Monitoring.WPF
                     return;
                 }
 
-                var mainWindow = _host.Services
-                    .GetRequiredService<MainWindow>();
+                var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+                bool signOutRequested = false;
+                mainWindow.SignOutRequested += () => signOutRequested = true;
 
                 MainWindow = mainWindow;
-                ShutdownMode = ShutdownMode.OnMainWindowClose;
-                mainWindow.Show();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    $"Unable to start Monitoring Dashboard:\n\n{ex.Message}",
-                    "Startup Error",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                mainWindow.ShowDialog();
 
-                Shutdown();
+                if (!signOutRequested)
+                {
+                    Shutdown();
+                    return;
+                }
             }
         }
 
@@ -132,6 +139,21 @@ namespace Monitoring.WPF
             }
 
             base.OnExit(e);
+        }
+
+        private sealed class BearerTokenHandler : DelegatingHandler
+        {
+            private readonly AuthSessionStore _authStore;
+
+            public BearerTokenHandler(AuthSessionStore authStore) => _authStore = authStore;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                string? token = _authStore.Token;
+                if (!string.IsNullOrWhiteSpace(token))
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                return base.SendAsync(request, cancellationToken);
+            }
         }
     }
 }

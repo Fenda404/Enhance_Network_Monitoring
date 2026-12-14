@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
         xmlns:conv="clr-namespace:Monitoring.WPF.Converters"
-        Title="Realtime Network Monitoring"
+        Title="Realtime Networking Monitoring"
         Height="680"
         Width="1240"
         MinHeight="600"
@@ -48,10 +48,14 @@
                                    Foreground="{StaticResource SuccessBrush}"
                                    FontSize="10"
                                    FontWeight="Bold"/>
-                        <TextBlock Text="Nhóm 1 - Đề tài 1 Engine v1.0"
+                        <TextBlock Text="Nhóm 1 - đề tài 1"
                                    Foreground="#64748B"
                                    FontSize="11"
-                                   Margin="0,3,0,0"/>
+                                   Margin="0,3,0,10"/>
+                        <Button Content="Sign Out"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="10,6"
+                                Click="SignOutButton_Click"/>
                     </StackPanel>
                 </Border>
 
@@ -74,9 +78,16 @@
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="DASHBOARD" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                            <TextBlock Text="SOC Monitoring" FontSize="10.5" Foreground="{StaticResource MutedBrush}"/>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" Width="140">
+                            <TextBlock Text="Realtime Networking Monitoring"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       Foreground="White"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="Nhóm 1 - đề tài 1"
+                                       FontSize="10.5"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       Margin="0,2,0,0"/>
                         </StackPanel>
                     </StackPanel>
 
@@ -820,8 +831,8 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <DockPanel Grid.Row="0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <DockPanel Grid.Row="0" LastChildFill="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="🔐 Encrypted Remote Command (Server → Agent)"
                                            Style="{StaticResource SectionTitleStyle}"
                                            VerticalAlignment="Center"/>
@@ -831,40 +842,35 @@
                                 </Border>
                             </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Button Content="⚡ Poll Now"
                                         Style="{StaticResource PrimaryButtonStyle}"
-                                        Padding="11,5" Margin="0,0,6,0"
+                                        Padding="11,5" Margin="0,2,6,2"
                                         Command="{Binding PollNowCommand}"/>
                                 <Button Content="🏓 Ping Agent"
                                         Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="11,5" Margin="0,0,6,0"
+                                        Padding="11,5" Margin="0,2,6,2"
                                         Command="{Binding PingAgentCommand}"/>
                                 <Button Content="🔄 Rotate Session"
                                         Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="11,5" Margin="0,0,6,0"
+                                        Padding="11,5" Margin="0,2,6,2"
                                         Command="{Binding RotateSessionCommand}"/>
-                                <Button Content="🔑 Revoke Key"
+                                <Button Content="🗑 Revoke Key &amp; Delete"
                                         Style="{StaticResource DangerButtonStyle}"
-                                        Padding="11,5" Margin="0,0,6,0"
-                                        ToolTip="Thu hồi khóa RSA trên Server và ngắt phiên TCP của Agent đang chọn"
-                                        Command="{Binding RevokeAgentKeyCommand}"/>
-                                <Button Content="🗑 Delete Agent"
-                                        Style="{StaticResource DangerButtonStyle}"
-                                        Padding="11,5" Margin="0,0,12,0"
-                                        ToolTip="Xóa vĩnh viễn máy chủ và toàn bộ lịch sử dữ liệu/cảnh báo khỏi PostgreSQL"
-                                        Command="{Binding DeleteAgentCommand}"/>
+                                        Padding="11,5" Margin="0,2,12,2"
+                                        ToolTip="Thu hồi khóa RSA trên Server, ngắt kết nối TCP và xóa vĩnh viễn Agent khỏi PostgreSQL"
+                                        Command="{Binding RevokeAndDeleteAgentCommand}"/>
 
                                 <TextBlock Text="Interval (s):" Foreground="{StaticResource MutedBrush}"
-                                           FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <ComboBox Width="68" Height="28" Margin="0,0,6,0"
+                                           FontSize="11.5" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                                <ComboBox Width="68" Height="28" Margin="0,2,6,2"
                                           ItemsSource="{Binding IntervalOptions}"
                                           SelectedItem="{Binding SelectedIntervalSeconds}"/>
                                 <Button Content="Apply"
                                         Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="10,5"
+                                        Padding="10,5" Margin="0,2,0,2"
                                         Command="{Binding ApplyIntervalCommand}"/>
-                            </StackPanel>
+                            </WrapPanel>
                         </DockPanel>
 
                         <TextBlock Grid.Row="1"

@@ -26,6 +26,7 @@ Monitoring.Server/keys/agents/*.pem
 Monitoring.Server/keys/enrolled_agents.json
 *.pfx
 *.key
+*.crt
 *.env
 .env
 appsettings.Local.json
@@ -33,3 +34,4 @@ Monitoring.Server/appsettings.Local.json
 Monitoring.WPF/appsettings.Local.json
 Monitoring.Agent/buffer/
 Monitoring.Agent/*.db
+Installers/*/payload.zip

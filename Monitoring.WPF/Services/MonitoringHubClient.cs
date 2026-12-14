@@ -12,13 +12,15 @@ namespace Monitoring.WPF.Services
 {
     public sealed class MonitoringHubClient : IAsyncDisposable
     {
-        private readonly HubConnection _connection;
+        private readonly MonitoringEndpointContext _endpointContext;
         private readonly ILogger<MonitoringHubClient> _logger;
         private readonly Func<string> _tokenProvider;
         private readonly SynchronizationContext? _uiContext;
 
         private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
 
+        private HubConnection? _connection;
+        private Uri? _builtHubUri;
         private DateTimeOffset? _lastConnectedAt;
         private ConnectionStateModel _currentState = new()
         {
@@ -49,34 +51,26 @@ namespace Monitoring.WPF.Services
         // =====================================================
 
         public bool IsConnected =>
-            _connection.State == HubConnectionState.Connected;
+            _connection?.State == HubConnectionState.Connected;
 
         public ConnectionStateModel CurrentState => _currentState;
 
-        public HubConnectionState State => _connection.State;
+        public HubConnectionState State => _connection?.State ?? HubConnectionState.Disconnected;
 
         // =====================================================
         // CONSTRUCTOR
         // =====================================================
 
         public MonitoringHubClient(
-            Uri hubUri,
+            MonitoringEndpointContext endpointContext,
             Func<string> tokenProvider,
             ILogger<MonitoringHubClient> logger)
         {
-            ArgumentNullException.ThrowIfNull(hubUri);
+            ArgumentNullException.ThrowIfNull(endpointContext);
             ArgumentNullException.ThrowIfNull(tokenProvider);
             ArgumentNullException.ThrowIfNull(logger);
 
-            if (!hubUri.IsAbsoluteUri ||
-                (hubUri.Scheme != Uri.UriSchemeHttp &&
-                 hubUri.Scheme != Uri.UriSchemeHttps))
-            {
-                throw new ArgumentException(
-                    "Hub URL must be an absolute HTTP or HTTPS URL.",
-                    nameof(hubUri));
-            }
-
+            _endpointContext = endpointContext;
             _logger = logger;
             _tokenProvider = tokenProvider;
 
@@ -84,40 +78,53 @@ namespace Monitoring.WPF.Services
             // Các sự kiện SignalR sẽ được chuyển về UI thread
             // khi nhận dữ liệu.
             _uiContext = SynchronizationContext.Current;
+        }
 
+        private HubConnection EnsureConnectionBuilt()
+        {
+            Uri targetUri = _endpointContext.HubUri;
+            if (_connection != null && _builtHubUri == targetUri)
+                return _connection;
+
+            if (_connection != null)
+            {
+                try { _connection.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
+                _connection = null;
+            }
+
+            _builtHubUri = targetUri;
             _connection = new HubConnectionBuilder()
-                .WithUrl(hubUri, options =>
+                .WithUrl(targetUri, options =>
                 {
-                    string token = _tokenProvider();
-                    if (!string.IsNullOrWhiteSpace(token))
-                        options.Headers["Authorization"] = $"Bearer {token}";
+                    options.AccessTokenProvider = () => Task.FromResult<string?>(_tokenProvider());
+                    options.HttpMessageHandlerFactory = _ => _endpointContext.CreateHttpHandler();
                 })
                 .WithAutomaticReconnect(
                     new[]
                     {
-                    TimeSpan.Zero,
-                    TimeSpan.FromSeconds(2),
-                    TimeSpan.FromSeconds(5),
-                    TimeSpan.FromSeconds(10)
+                        TimeSpan.Zero,
+                        TimeSpan.FromSeconds(2),
+                        TimeSpan.FromSeconds(5),
+                        TimeSpan.FromSeconds(10)
                     })
                 .Build();
 
-            RegisterEventHandlers();
-
-            RegisterConnectionHandlers();
+            RegisterEventHandlers(_connection);
+            RegisterConnectionHandlers(_connection);
+            return _connection;
         }
 
         // =====================================================
         // REGISTER SIGNALR EVENTS
         // =====================================================
 
-        private void RegisterEventHandlers()
+        private void RegisterEventHandlers(HubConnection conn)
         {
             // ---------------------------------------------
             // METRIC UPDATED
             // ---------------------------------------------
 
-            _connection.On<AgentMetricDto>(
+            conn.On<AgentMetricDto>(
                 "MetricUpdated",
                 metric =>
                 {
@@ -131,7 +138,7 @@ namespace Monitoring.WPF.Services
             // AGENT STATUS CHANGED
             // ---------------------------------------------
 
-            _connection.On<AgentStatusDto>(
+            conn.On<AgentStatusDto>(
                 "AgentStatusChanged",
                 agentStatus =>
                 {
@@ -145,7 +152,7 @@ namespace Monitoring.WPF.Services
             // ALERT UPDATED
             // ---------------------------------------------
 
-            _connection.On<AlertDto>(
+            conn.On<AlertDto>(
                 "AlertUpdated",
                 alert =>
                 {
@@ -159,7 +166,7 @@ namespace Monitoring.WPF.Services
             // COMMAND ACK RECEIVED (2-WAY SERVER -> AGENT)
             // ---------------------------------------------
 
-            _connection.On<AgentCommandAckDto>(
+            conn.On<AgentCommandAckDto>(
                 "CommandAckReceived",
                 ack =>
                 {
@@ -169,7 +176,7 @@ namespace Monitoring.WPF.Services
                     });
                 });
 
-            _connection.On<string>(
+            conn.On<string>(
                 "AgentDeleted",
                 agentId =>
                 {
@@ -184,13 +191,13 @@ namespace Monitoring.WPF.Services
         // REGISTER CONNECTION EVENTS
         // =====================================================
 
-        private void RegisterConnectionHandlers()
+        private void RegisterConnectionHandlers(HubConnection conn)
         {
             // ---------------------------------------------
             // RECONNECTING
             // ---------------------------------------------
 
-            _connection.Reconnecting += error =>
+            conn.Reconnecting += error =>
             {
                 _logger.LogWarning(
                     error,
@@ -208,7 +215,7 @@ namespace Monitoring.WPF.Services
             // RECONNECTED
             // ---------------------------------------------
 
-            _connection.Reconnected += connectionId =>
+            conn.Reconnected += connectionId =>
             {
                 _lastConnectedAt = DateTimeOffset.UtcNow;
 
@@ -227,7 +234,7 @@ namespace Monitoring.WPF.Services
             // CLOSED
             // ---------------------------------------------
 
-            _connection.Closed += error =>
+            conn.Closed += error =>
             {
                 _logger.LogWarning(
                     error,
@@ -255,14 +262,16 @@ namespace Monitoring.WPF.Services
             {
                 ThrowIfDisposed();
 
-                if (_connection.State == HubConnectionState.Connected)
+                var conn = EnsureConnectionBuilt();
+
+                if (conn.State == HubConnectionState.Connected)
                     return;
 
-                if (_connection.State != HubConnectionState.Disconnected)
+                if (conn.State != HubConnectionState.Disconnected)
                 {
                     throw new InvalidOperationException(
                         $"Cannot start SignalR while connection state is " +
-                        $"{_connection.State}.");
+                        $"{conn.State}.");
                 }
 
                 UpdateConnectionState(
@@ -270,12 +279,12 @@ namespace Monitoring.WPF.Services
                     false);
 
                 _logger.LogInformation(
-                     "Connecting to MonitoringHub. Current state: {State}",
-                     _connection.State);
+                     "Connecting to MonitoringHub ({Uri}). Current state: {State}",
+                     _builtHubUri, conn.State);
 
                 try
                 {
-                    await _connection.StartAsync(cancellationToken);
+                    await conn.StartAsync(cancellationToken);
 
                     _lastConnectedAt = DateTimeOffset.UtcNow;
 
@@ -328,8 +337,8 @@ namespace Monitoring.WPF.Services
             {
                 ThrowIfDisposed();
 
-                if (_connection.State ==
-                    HubConnectionState.Disconnected)
+                if (_connection == null ||
+                    _connection.State == HubConnectionState.Disconnected)
                 {
                     UpdateConnectionState(
                         "Disconnected",
@@ -362,7 +371,7 @@ namespace Monitoring.WPF.Services
         {
             ThrowIfDisposed();
 
-            if (!IsConnected)
+            if (!IsConnected || _connection == null)
             {
                 throw new InvalidOperationException(
                     "Cannot ping Server because SignalR is disconnected.");
@@ -476,7 +485,10 @@ namespace Monitoring.WPF.Services
 
                 _disposed = true;
 
-                await _connection.DisposeAsync();
+                if (_connection != null)
+                {
+                    await _connection.DisposeAsync();
+                }
 
                 _logger.LogInformation(
                     "MonitoringHubClient disposed.");

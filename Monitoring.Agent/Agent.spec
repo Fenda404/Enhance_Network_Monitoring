@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_all
 
+crypto_datas, crypto_binaries, crypto_hiddenimports = collect_all('Crypto')
 
 a = Analysis(
     ['Agent.py'],
     pathex=[],
-    binaries=[],
-    datas=[],
-    hiddenimports=[],
+    binaries=crypto_binaries,
+    datas=crypto_datas,
+    hiddenimports=crypto_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

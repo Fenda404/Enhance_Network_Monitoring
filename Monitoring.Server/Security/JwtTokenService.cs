@@ -19,9 +19,13 @@ public sealed class JwtTokenService
 
     public JwtTokenService(IConfiguration configuration)
     {
-        string secret = configuration["Security:JwtSecret"]
-            ?? configuration["Security:DashboardApiKey"]
-            ?? "DEV-ONLY-CHANGE-THIS-JWT-SIGNING-SECRET-32CHARS";
+        string? configuredSecret = configuration["Security:JwtSecret"];
+        if (string.IsNullOrWhiteSpace(configuredSecret))
+            configuredSecret = configuration["Security:DashboardApiKey"];
+
+        string secret = !string.IsNullOrWhiteSpace(configuredSecret)
+            ? configuredSecret
+            : Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         if (secret.Length < 32)
             secret = secret.PadRight(32, '_');
 

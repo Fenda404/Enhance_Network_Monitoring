@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nhóm 1 - Đề tài 1 — Realtime Network Monitoring (Web)</title>
+  <title>Realtime Networking Monitoring — Nhóm 1 - đề tài 1</title>
   <link rel="stylesheet" href="css/app.css" />
   <script src="lib/signalr.min.js"></script>
   <script src="lib/chart.umd.min.js"></script>
@@ -13,10 +13,10 @@
   <div id="loginOverlay" class="login-overlay">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-badge">N1</div>
+        <div class="brand-badge">◈</div>
         <div>
-          <h1>Nhóm 1 - Đề tài 1</h1>
-          <p class="muted">Web SOC Dashboard (Host Anywhere • Separate from WPF)</p>
+          <h1>Realtime Networking Monitoring</h1>
+          <p class="muted">Nhóm 1 - đề tài 1</p>
         </div>
       </div>
 
@@ -36,12 +36,12 @@
 
         <label class="field">
           <span>Username</span>
-          <input id="usernameInput" type="text" value="admin" autocomplete="username" required />
+          <input id="usernameInput" type="text" value="" placeholder="Enter username" autocomplete="username" required />
         </label>
 
         <label class="field">
           <span>Password</span>
-          <input id="passwordInput" type="password" value="Admin123!" autocomplete="current-password" required />
+          <input id="passwordInput" type="password" value="" placeholder="Enter password" autocomplete="current-password" required />
         </label>
 
         <div id="loginError" class="error-banner hidden"></div>
@@ -56,10 +56,10 @@
     <!-- SIDEBAR -->
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <div class="brand-badge">N1</div>
+        <div class="brand-badge">◈</div>
         <div>
-          <div class="brand-title">DASHBOARD</div>
-          <div class="brand-sub">Web SOC Monitoring</div>
+          <div class="brand-title">Realtime Networking Monitoring</div>
+          <div class="brand-sub">Nhóm 1 - đề tài 1</div>
         </div>
       </div>
 
@@ -90,7 +90,7 @@
 
       <div class="sidebar-footer">
         <div class="proto-tag">2-WAY RSA HYBRID TLS/TCP</div>
-        <div class="muted small">Nhóm 1 - Đề tài 1 (Web) • Host Any</div>
+        <div class="muted small">Nhóm 1 - đề tài 1</div>
         <button id="logoutBtn" class="btn btn-secondary btn-sm btn-block" style="margin-top:8px;">Sign Out</button>
       </div>
     </aside>
@@ -101,7 +101,7 @@
       <header class="topbar">
         <div>
           <h1>Server Performance &amp; Telemetry</h1>
-          <p class="muted small">Live encrypted agent streams • PostgreSQL + SignalR (Web Edition)</p>
+          <p class="muted small">Live encrypted agent streams • PostgreSQL + SignalR</p>
         </div>
 
         <div class="topbar-controls">
@@ -272,8 +272,7 @@
               <button class="btn btn-primary admin-only" data-cmd="POLL_NOW">⚡ Poll Now</button>
               <button class="btn btn-secondary admin-only" data-cmd="PING_AGENT">🏓 Ping Agent</button>
               <button class="btn btn-secondary admin-only" data-cmd="ROTATE_SESSION">🔄 Rotate Session</button>
-              <button id="revokeKeyBtn" class="btn btn-danger admin-only">🔑 Revoke Key</button>
-              <button id="deleteAgentBtn" class="btn btn-danger admin-only">🗑 Delete Agent</button>
+              <button id="revokeDeleteAgentBtn" class="btn btn-danger admin-only" title="Thu hồi khóa RSA trên Server, ngắt kết nối TCP và xóa vĩnh viễn Agent khỏi hệ thống">🗑 Revoke Key &amp; Delete</button>
               <span class="muted small">Interval (s):</span>
               <select id="intervalSelect" class="select-ctrl admin-only">
                 <option value="2">2</option>

@@ -1,0 +1,141 @@
+<Window x:Class="Monitoring.Installer.Agent.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Realtime Networking Monitoring — Agent Setup"
+        Width="640"
+        Height="700"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        Background="#0B1120"
+        Foreground="#E2E8F0">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Padding="0,0,0,12" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <TextBlock Text="Realtime Networking Monitoring" FontSize="20" FontWeight="Bold" Foreground="#38BDF8"/>
+                <TextBlock Text="Nhóm 1 - đề tài 1 • Agent + TLS Server Certificate Setup" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,12,0,12">
+            <StackPanel>
+                <TextBlock Text="Install Directory" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="InstallDirBox" Padding="8,6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                    <Button Grid.Column="1" Content="Browse..." Margin="8,0,0,0" Padding="12,6" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Click="OnBrowseClick"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Monitoring Server IP / Hostname" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                        <TextBox x:Name="ServerHostBox" Text="192.168.100.10" Padding="8,6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="TCP+TLS Port" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                        <TextBox x:Name="ServerPortBox" Text="9000" Padding="8,6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Enrollment Token" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TokenBox" Text="9b42c81a7e5d4f10" Padding="8,6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Interval (s)" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                        <TextBox x:Name="IntervalBox" Text="5" Padding="8,6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- TLS CERTIFICATE & VERIFICATION PANEL -->
+                <Border Background="#111827" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,2,0,10">
+                    <StackPanel>
+                        <TextBlock Text="TLS Certificate &amp; Server Authentication (TLSv1.2+)" FontSize="13" FontWeight="SemiBold" Foreground="#34D399" Margin="0,0,0,8"/>
+
+                        <RadioButton x:Name="BundledCertRadio" Content="Use Bundled Trusted Root CA Certificate (monitoring_ca.crt — Recommended)" IsChecked="True" Foreground="#E2E8F0" Margin="0,0,0,4" Checked="OnCertSourceChanged"/>
+                        <Border Background="#0B1120" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8" Margin="20,0,0,8">
+                            <TextBlock x:Name="BundledCaInfoText" FontSize="11" Foreground="#34D399" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <RadioButton x:Name="CustomCertRadio" Content="Use Custom CA / Server Certificate (.pem / .crt, e.g. python_cert.pem)" Foreground="#E2E8F0" Margin="0,0,0,6" Checked="OnCertSourceChanged"/>
+                        <StackPanel x:Name="CustomCertPanel" Margin="20,0,0,8" IsEnabled="False">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="125"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="CA / Server Cert:" VerticalAlignment="Center" FontSize="11.5" Foreground="#CBD5E1"/>
+                                <TextBox x:Name="CustomCaBox" Grid.Column="1" Padding="6,4" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                                <Button Grid.Column="2" Content="Browse..." Margin="6,0,0,0" Padding="10,4" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Click="OnBrowseCustomCaClick"/>
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="125"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Server PubKey (opt):" VerticalAlignment="Center" FontSize="11.5" Foreground="#CBD5E1"/>
+                                <TextBox x:Name="CustomPubKeyBox" Grid.Column="1" Padding="6,4" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1"/>
+                                <Button Grid.Column="2" Content="Browse..." Margin="6,0,0,0" Padding="10,4" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Click="OnBrowseCustomPubKeyClick"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <TextBlock Text="TLS Server Name (optional SAN override, e.g. 'localhost' if using python_cert.pem)" FontSize="11.5" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TlsNameBox" Text="" Padding="6,5" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,8"/>
+
+                        <CheckBox x:Name="TlsEnabledChk" Content="Enable TLSv1.2+ &amp; strictly verify Server Certificate" IsChecked="True" Foreground="#34D399" Margin="0,0,0,4"/>
+                        <CheckBox x:Name="InstallStoreChk" Content="Install Certificate into Windows Trusted Root Store (LocalMachine\Root)" IsChecked="True" Foreground="#CBD5E1"/>
+                    </StackPanel>
+                </Border>
+
+                <CheckBox x:Name="AutoStartChk" Content="Register Auto-Start Windows Task on Boot" IsChecked="True" Foreground="#CBD5E1" Margin="0,0,0,5"/>
+                <CheckBox x:Name="LaunchChk" Content="Start MonitoringAgent.exe immediately after install" IsChecked="True" Foreground="#CBD5E1" Margin="0,0,0,8"/>
+
+                <TextBox x:Name="LogBox"
+                         Height="115"
+                         IsReadOnly="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         Background="#090D16"
+                         Foreground="#34D399"
+                         BorderBrush="#1E293B"
+                         BorderThickness="1"
+                         FontFamily="Consolas"
+                         FontSize="11"
+                         Padding="8"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <ProgressBar x:Name="Progress" Height="10" Minimum="0" Maximum="100" Value="0" VerticalAlignment="Center" Margin="0,0,14,0" Background="#1E293B" Foreground="#10B981"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="InstallBtn" Content="Install Agent" Padding="18,9" Background="#10B981" Foreground="#06281E" FontWeight="Bold" BorderThickness="0" Cursor="Hand" Click="OnInstallClick"/>
+                <Button x:Name="CloseBtn" Content="Close" Margin="8,0,0,0" Padding="14,9" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Cursor="Hand" Click="OnCloseClick"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

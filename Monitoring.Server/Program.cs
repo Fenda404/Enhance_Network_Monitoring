@@ -1,4 +1,7 @@
-﻿using System.Threading.RateLimiting;
+﻿using System.Net;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +16,54 @@ using Monitoring.Server.Security;
 using Monitoring.Server.Services;
 using Monitoring.Server.Workers;
 
-var builder = WebApplication.CreateBuilder(args);
+static string ResolveServerRoot()
+{
+    if (File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json")))
+        return Directory.GetCurrentDirectory();
+    if (File.Exists(Path.Combine(AppContext.BaseDirectory, "appsettings.json")))
+        return AppContext.BaseDirectory;
+    return Directory.GetCurrentDirectory();
+}
+
+var contentRoot = ResolveServerRoot();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = contentRoot
+});
+
+string? explicitUrls = builder.Configuration["urls"]
+    ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
+if (string.IsNullOrWhiteSpace(explicitUrls))
+{
+    int httpsPort = builder.Configuration.GetValue("KestrelConfig:HttpsPort", 7029);
+    int httpPort = builder.Configuration.GetValue("KestrelConfig:HttpPort", 5224);
+    bool enableHttp = builder.Configuration.GetValue("KestrelConfig:EnableHttpEndpoint", true);
+    string rawCertPath = builder.Configuration["TcpServer:CertificatePath"] ?? "certs/server_tls.pfx";
+    string certPass = builder.Configuration["TcpServer:CertificatePassword"] ?? string.Empty;
+    string resolvedCertPath = Path.IsPathRooted(rawCertPath)
+        ? Path.GetFullPath(rawCertPath)
+        : Path.GetFullPath(Path.Combine(contentRoot, rawCertPath));
+
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        if (File.Exists(resolvedCertPath))
+        {
+            var tlsCert = new X509Certificate2(resolvedCertPath, certPass);
+            options.Listen(IPAddress.Any, httpsPort, listenOptions =>
+            {
+                listenOptions.UseHttps(tlsCert, httpsOptions =>
+                {
+                    httpsOptions.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
+                });
+            });
+        }
+        if (enableHttp)
+        {
+            options.Listen(IPAddress.Any, httpPort);
+        }
+    });
+}
 
 // ==========================================
 // 1. DATABASE - POSTGRESQL
@@ -44,9 +94,9 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "Network Monitoring API",
+        Title = "Realtime Networking Monitoring API",
         Version = "v1",
-        Description = "Bidirectional RSA-Hybrid Network Monitoring System API"
+        Description = "Nhóm 1 - đề tài 1 • Bidirectional RSA-Hybrid TLS/TCP & SignalR Monitoring API"
     });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -241,18 +291,22 @@ await using (var scope = app.Services.CreateAsyncScope())
 
     if (!await db.Users.AnyAsync())
     {
+        string initAdmin = app.Configuration["Security:InitialAdminUsername"] ?? "admin";
+        string initAdminPass = app.Configuration["Security:InitialAdminPassword"] ?? "Admin123!";
+        string initViewer = app.Configuration["Security:InitialViewerUsername"] ?? "viewer";
+        string initViewerPass = app.Configuration["Security:InitialViewerPassword"] ?? "Viewer123!";
         db.Users.AddRange(
             new UserEntity
             {
-                Username = "admin",
-                PasswordHash = JwtTokenService.HashPassword("Admin123!"),
+                Username = initAdmin,
+                PasswordHash = JwtTokenService.HashPassword(initAdminPass),
                 Role = "Admin",
                 IsActive = true
             },
             new UserEntity
             {
-                Username = "viewer",
-                PasswordHash = JwtTokenService.HashPassword("Viewer123!"),
+                Username = initViewer,
+                PasswordHash = JwtTokenService.HashPassword(initViewerPass),
                 Role = "Viewer",
                 IsActive = true
             });

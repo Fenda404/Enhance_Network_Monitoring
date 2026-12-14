@@ -11,6 +11,8 @@ namespace Monitoring.WPF
     {
         private readonly MainViewModel _viewModel;
 
+        public event Action? SignOutRequested;
+
         public MainWindow(MainViewModel viewModel)
         {
             InitializeComponent();
@@ -30,6 +32,13 @@ namespace Monitoring.WPF
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
             await _viewModel.RefreshDashboardAsync();
+        }
+
+        private async void SignOutButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _viewModel.SignOutAsync();
+            SignOutRequested?.Invoke();
+            Close();
         }
 
         private void MainWindow_Closed(object? sender, EventArgs e)

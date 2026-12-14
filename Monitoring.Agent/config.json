@@ -17,8 +17,8 @@
   "maxDecompressedBytes": 4194304,
   "serverPublicKeyPath": "keys/server_public.pem",
   "agentPrivateKeyPath": "keys/agent_private.pem",
-  "useTls": false,
-  "tlsCaFile": "",
+  "useTls": true,
+  "tlsCaFile": "certs/monitoring_ca.crt",
   "tlsServerName": "",
   "maxProcesses": 10,
   "services": [

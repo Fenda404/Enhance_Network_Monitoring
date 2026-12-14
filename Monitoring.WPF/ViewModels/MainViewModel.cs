@@ -101,8 +101,7 @@ namespace Monitoring.WPF.ViewModels
         public ICommand PingAgentCommand { get; }
         public ICommand RotateSessionCommand { get; }
         public ICommand ApplyIntervalCommand { get; }
-        public ICommand RevokeAgentKeyCommand { get; }
-        public ICommand DeleteAgentCommand { get; }
+        public ICommand RevokeAndDeleteAgentCommand { get; }
 
         public ObservableCollection<string> IntervalOptions { get; } = new()
         {
@@ -132,8 +131,12 @@ namespace Monitoring.WPF.ViewModels
             {
                 if (SetProperty(ref _selectedAgent, value))
                 {
-                    (RevokeAgentKeyCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
-                    (DeleteAgentCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (PollNowCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (PingAgentCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (RotateSessionCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (ApplyIntervalCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (RevokeAndDeleteAgentCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+                    (ExportMetricsCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
                     _historyLoadCts?.Cancel();
                     _ = LoadSelectedAgentHistoryAsync();
                 }
@@ -274,10 +277,10 @@ namespace Monitoring.WPF.ViewModels
             PingCommand = new AsyncRelayCommand(PingServerAsync);
             ReconnectCommand = new AsyncRelayCommand(ReconnectHubAsync);
             DisconnectCommand = new AsyncRelayCommand(DisconnectHubAsync);
-            ExportMetricsCommand = new AsyncRelayCommand(ExportMetricsAsync);
-            PollNowCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("POLL_NOW"), canExecute: () => IsAdmin);
-            PingAgentCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("PING_AGENT"), canExecute: () => IsAdmin);
-            RotateSessionCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("ROTATE_SESSION"), canExecute: () => IsAdmin);
+            ExportMetricsCommand = new AsyncRelayCommand(ExportMetricsAsync, canExecute: () => SelectedAgent != null);
+            PollNowCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("POLL_NOW"), canExecute: () => IsAdmin && SelectedAgent != null);
+            PingAgentCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("PING_AGENT"), canExecute: () => IsAdmin && SelectedAgent != null);
+            RotateSessionCommand = new AsyncRelayCommand(() => SendAgentCommandAsync("ROTATE_SESSION"), canExecute: () => IsAdmin && SelectedAgent != null);
             ApplyIntervalCommand = new AsyncRelayCommand(
                 () => SendAgentCommandAsync(
                     "SET_INTERVAL",
@@ -285,12 +288,9 @@ namespace Monitoring.WPF.ViewModels
                     {
                         ["intervalSeconds"] = SelectedIntervalSeconds
                     }),
-                canExecute: () => IsAdmin);
-            RevokeAgentKeyCommand = new AsyncRelayCommand(
-                RevokeSelectedAgentKeyAsync,
                 canExecute: () => IsAdmin && SelectedAgent != null);
-            DeleteAgentCommand = new AsyncRelayCommand(
-                DeleteSelectedAgentAsync,
+            RevokeAndDeleteAgentCommand = new AsyncRelayCommand(
+                RevokeAndDeleteSelectedAgentAsync,
                 canExecute: () => IsAdmin && SelectedAgent != null);
 
             // ==========================================
@@ -822,58 +822,11 @@ namespace Monitoring.WPF.ViewModels
             }
         }
 
-        private async Task RevokeSelectedAgentKeyAsync()
+        private async Task RevokeAndDeleteSelectedAgentAsync()
         {
             if (SelectedAgent == null)
             {
-                LastCommandStatusText = "Select an Agent before revoking its RSA key.";
-                return;
-            }
-
-            string agentId = SelectedAgent.AgentId;
-
-            MessageBoxResult confirm = MessageBox.Show(
-                $"Thu hồi khóa RSA của Agent '{agentId}'?\n\n" +
-                "- Server sẽ xóa khóa công khai đã đăng ký và ngắt ngay kết nối TCP hiện tại.\n" +
-                "- Agent chỉ có thể kết nối lại sau khi đăng ký khóa mới (Auto-Enrollment).",
-                "Confirm Key Revocation",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-
-            if (confirm != MessageBoxResult.Yes)
-                return;
-
-            try
-            {
-                ErrorMessage = string.Empty;
-                LastCommandStatusText = $"Revoking RSA key for {agentId}...";
-
-                RevokeAgentKeyResultDto result = await _apiClient.RevokeAgentKeyAsync(agentId);
-
-                if (result.DisconnectedActiveSession && SelectedAgent?.AgentId == agentId)
-                {
-                    SelectedAgent.IsOnline = false;
-                    UpdateSummary();
-                }
-
-                LastCommandStatusText =
-                    $"[{DateTime.Now:HH:mm:ss}] {result.AgentId} | KEY REVOKED: {result.Message}";
-
-                _ = RefreshAuditLogsAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to revoke RSA key for Agent {AgentId}.", agentId);
-                LastCommandStatusText = $"Revoke key failed for {agentId}: {ex.Message}";
-                ErrorMessage = $"Revoke key failed for {agentId}: {ex.Message}";
-            }
-        }
-
-        private async Task DeleteSelectedAgentAsync()
-        {
-            if (SelectedAgent == null)
-            {
-                LastCommandStatusText = "Select an Agent before deleting.";
+                LastCommandStatusText = "Select an Agent before revoking key & deleting.";
                 return;
             }
 
@@ -881,10 +834,11 @@ namespace Monitoring.WPF.ViewModels
             string agentId = target.AgentId;
 
             MessageBoxResult confirm = MessageBox.Show(
-                $"Xóa vĩnh viễn máy chủ '{agentId}' khỏi hệ thống?\n\n" +
-                "- Toàn bộ lịch sử metric, cảnh báo và khóa RSA của Agent này sẽ bị xóa.\n" +
+                $"Thu hồi khóa RSA & Xóa vĩnh viễn Agent '{agentId}'?\n\n" +
+                "- Server sẽ thu hồi khóa công khai RSA và ngắt ngay phiên TCP hiện tại.\n" +
+                "- Toàn bộ lịch sử metric, cảnh báo và dữ liệu Agent này sẽ bị xóa khỏi PostgreSQL.\n" +
                 "- Thao tác này không thể hoàn tác.",
-                "Confirm Delete Agent",
+                "Confirm Revoke Key & Delete Agent",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
 
@@ -894,7 +848,7 @@ namespace Monitoring.WPF.ViewModels
             try
             {
                 ErrorMessage = string.Empty;
-                LastCommandStatusText = $"Deleting Agent {agentId}...";
+                LastCommandStatusText = $"Revoking key and deleting Agent {agentId}...";
 
                 await _apiClient.DeleteAgentAsync(agentId);
 
@@ -909,13 +863,13 @@ namespace Monitoring.WPF.ViewModels
                 _ = RefreshAuditLogsAsync();
 
                 LastCommandStatusText =
-                    $"[{DateTime.Now:HH:mm:ss}] {agentId} | DELETED: Removed from database and fleet.";
+                    $"[{DateTime.Now:HH:mm:ss}] {agentId} | REVOKED & DELETED: Key revoked and agent removed.";
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to delete Agent {AgentId}.", agentId);
-                LastCommandStatusText = $"Delete failed for {agentId}: {ex.Message}";
-                ErrorMessage = $"Delete failed for {agentId}: {ex.Message}";
+                _logger.LogWarning(ex, "Failed to revoke & delete Agent {AgentId}.", agentId);
+                LastCommandStatusText = $"Revoke & Delete failed for {agentId}: {ex.Message}";
+                ErrorMessage = $"Revoke & Delete failed for {agentId}: {ex.Message}";
             }
         }
 
@@ -1091,8 +1045,14 @@ namespace Monitoring.WPF.ViewModels
                 if (!ShowResolvedAlerts && alert.IsResolved)
                     continue;
 
-                if (!string.Equals(SelectedSeverityFilter, "ALL", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(alert.Severity, SelectedSeverityFilter, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(SelectedSeverityFilter, "INFO", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.Equals(alert.Severity, "INFO", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(alert.AlertType, "SYSTEM", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                }
+                else if (!string.Equals(SelectedSeverityFilter, "ALL", StringComparison.OrdinalIgnoreCase) &&
+                         !string.Equals(alert.Severity, SelectedSeverityFilter, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -1229,6 +1189,18 @@ namespace Monitoring.WPF.ViewModels
         // CLEANUP
         // ==========================================
 
+        public async Task SignOutAsync()
+        {
+            try
+            {
+                await _hubClient.StopAsync();
+            }
+            catch
+            {
+                // Ignore hub disconnect errors during sign out
+            }
+        }
+
         public void Cleanup()
         {
             _historyLoadCts?.Cancel();
@@ -1261,6 +1233,7 @@ namespace Monitoring.WPF.ViewModels
                     Alerts.RemoveAt(i);
             }
 
+            ApplyAlertFilter();
             UpdateSummary();
         }
     }

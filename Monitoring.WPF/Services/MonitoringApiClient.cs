@@ -15,20 +15,18 @@ namespace Monitoring.WPF.Services
     public sealed class MonitoringApiClient
     {
         private readonly HttpClient _httpClient;
+        private readonly MonitoringEndpointContext _endpointContext;
 
-        public MonitoringApiClient(HttpClient httpClient)
+        public MonitoringApiClient(HttpClient httpClient, MonitoringEndpointContext endpointContext)
         {
             ArgumentNullException.ThrowIfNull(httpClient);
-
-            if (httpClient.BaseAddress == null)
-            {
-                throw new ArgumentException(
-                    "HttpClient BaseAddress must be configured.",
-                    nameof(httpClient));
-            }
+            ArgumentNullException.ThrowIfNull(endpointContext);
 
             _httpClient = httpClient;
+            _endpointContext = endpointContext;
         }
+
+        private Uri ResolveUri(string relativePath) => _endpointContext.BuildUri(relativePath);
 
         public void SetBearerToken(string token)
         {
@@ -50,7 +48,7 @@ namespace Monitoring.WPF.Services
             };
 
             using var response = await _httpClient.PostAsJsonAsync(
-                "api/auth/login",
+                ResolveUri("api/auth/login"),
                 payload,
                 cancellationToken);
 
@@ -123,7 +121,7 @@ namespace Monitoring.WPF.Services
                 $"api/agents/{Uri.EscapeDataString(agentId.Trim())}/commands";
 
             using var response = await _httpClient.PostAsJsonAsync(
-                requestUri,
+                ResolveUri(requestUri),
                 commandRequest,
                 cancellationToken);
 
@@ -149,7 +147,7 @@ namespace Monitoring.WPF.Services
                 $"api/agents/{Uri.EscapeDataString(agentId.Trim())}/key";
 
             using var response = await _httpClient.DeleteAsync(
-                requestUri,
+                ResolveUri(requestUri),
                 cancellationToken);
 
             await EnsureSuccessAsync(response, cancellationToken);
@@ -174,7 +172,7 @@ namespace Monitoring.WPF.Services
                 $"api/agents/{Uri.EscapeDataString(agentId.Trim())}";
 
             using var response = await _httpClient.DeleteAsync(
-                requestUri,
+                ResolveUri(requestUri),
                 cancellationToken);
 
             await EnsureSuccessAsync(response, cancellationToken);
@@ -338,7 +336,7 @@ namespace Monitoring.WPF.Services
             CancellationToken cancellationToken)
         {
             using var response = await _httpClient.GetAsync(
-                requestUri,
+                ResolveUri(requestUri),
                 cancellationToken);
 
             await EnsureSuccessAsync(
@@ -361,7 +359,7 @@ namespace Monitoring.WPF.Services
             CancellationToken cancellationToken)
         {
             using var response = await _httpClient.GetAsync(
-                requestUri,
+                ResolveUri(requestUri),
                 cancellationToken);
 
             if (response.StatusCode == HttpStatusCode.NotFound)
@@ -385,7 +383,7 @@ namespace Monitoring.WPF.Services
         {
             using var request = new HttpRequestMessage(
                 HttpMethod.Put,
-                requestUri);
+                ResolveUri(requestUri));
 
             using var response = await _httpClient.SendAsync(
                 request,
