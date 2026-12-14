@@ -34,7 +34,7 @@ public sealed class ProtocolAndSecurityTests : IDisposable
 
     public ProtocolAndSecurityTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), "NetPulseTests_" + Guid.NewGuid().ToString("N"));
+        _tempDir = Path.Combine(Path.GetTempPath(), "Nhom1DeTai1Tests_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
 
         _serverRsa = RSA.Create(3072);
@@ -320,7 +320,7 @@ public sealed class ProtocolAndSecurityTests : IDisposable
         Buffer.BlockCopy(clientNonce, 0, salt, 0, clientNonce.Length);
         Buffer.BlockCopy(serverNonce, 0, salt, clientNonce.Length, serverNonce.Length);
 
-        byte[] infoPrefix = Encoding.UTF8.GetBytes($"NetPulse-Session-v2|AGENT-UNIT-01|{sessionId}");
+        byte[] infoPrefix = Encoding.UTF8.GetBytes($"Nhóm 1 - Đề tài 1-Session-v2|AGENT-UNIT-01|{sessionId}");
         byte[] info = new byte[infoPrefix.Length + transcriptHash.Length];
         Buffer.BlockCopy(infoPrefix, 0, info, 0, infoPrefix.Length);
         Buffer.BlockCopy(transcriptHash, 0, info, infoPrefix.Length, transcriptHash.Length);

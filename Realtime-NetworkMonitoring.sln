@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Monitoring.WPF", "Monitorin
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Monitoring.Tests", "Monitoring.Tests\Monitoring.Tests.csproj", "{B308B8A0-D8D6-487F-9812-E7B8376F60BB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Monitoring.Web", "Monitoring.Web\Monitoring.Web.csproj", "{F556C6E3-C42D-481C-A933-93C2122EE717}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -81,6 +83,18 @@ Global
 		{B308B8A0-D8D6-487F-9812-E7B8376F60BB}.Release|x64.Build.0 = Release|Any CPU
 		{B308B8A0-D8D6-487F-9812-E7B8376F60BB}.Release|x86.ActiveCfg = Release|Any CPU
 		{B308B8A0-D8D6-487F-9812-E7B8376F60BB}.Release|x86.Build.0 = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|x64.Build.0 = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Debug|x86.Build.0 = Debug|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|x64.ActiveCfg = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|x64.Build.0 = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|x86.ActiveCfg = Release|Any CPU
+		{F556C6E3-C42D-481C-A933-93C2122EE717}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

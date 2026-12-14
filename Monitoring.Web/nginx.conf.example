@@ -1,0 +1,24 @@
+# Example Nginx config for hosting Monitoring.Web static files on any domain/IP
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Optional same-origin reverse proxy to Monitoring.Server
+    location /relay/api/ {
+        proxy_pass https://192.168.100.10:7029/api/;
+        proxy_ssl_verify off;
+    }
+    location /relay/monitoringHub {
+        proxy_pass https://192.168.100.10:7029/monitoringHub;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_ssl_verify off;
+    }
+}

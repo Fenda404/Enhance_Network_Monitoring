@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhóm 1 - Đề tài 1 — Realtime Network Monitoring (Web)</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script src="lib/signalr.min.js"></script>
+  <script src="lib/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- LOGIN OVERLAY -->
+  <div id="loginOverlay" class="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-badge">N1</div>
+        <div>
+          <h1>Nhóm 1 - Đề tài 1</h1>
+          <p class="muted">Web SOC Dashboard (Host Anywhere • Separate from WPF)</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="login-form">
+        <label class="field">
+          <span>Server Base URL</span>
+          <input id="serverUrlInput" type="url" value="https://localhost:7029" placeholder="https://localhost:7029" required />
+        </label>
+
+        <label class="field">
+          <span>Transport Mode</span>
+          <select id="transportModeSelect">
+            <option value="relay">Same-Origin Relay (/relay/* — bypass CORS/Self-Signed TLS)</option>
+            <option value="direct">Direct CORS (Static Host / CDN / Nginx)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Username</span>
+          <input id="usernameInput" type="text" value="admin" autocomplete="username" required />
+        </label>
+
+        <label class="field">
+          <span>Password</span>
+          <input id="passwordInput" type="password" value="Admin123!" autocomplete="current-password" required />
+        </label>
+
+        <div id="loginError" class="error-banner hidden"></div>
+
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-badge">N1</div>
+        <div>
+          <div class="brand-title">DASHBOARD</div>
+          <div class="brand-sub">Web SOC Monitoring</div>
+        </div>
+      </div>
+
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav-list">
+        <button class="nav-btn active" data-section="Overview">
+          <span class="nav-icon">◫</span>
+          <span>Performance Overview</span>
+        </button>
+        <button class="nav-btn" data-section="Nodes">
+          <span class="nav-icon">⊞</span>
+          <span>Nodes &amp; Services</span>
+        </button>
+        <button class="nav-btn" data-section="Alerts">
+          <span class="nav-icon">▲</span>
+          <span>Alerts &amp; Security</span>
+          <span id="sidebarAlertBadge" class="alert-pill hidden">0</span>
+        </button>
+        <button class="nav-btn" data-section="Connection">
+          <span class="nav-icon">◷</span>
+          <span>Connection &amp; Health</span>
+        </button>
+        <button class="nav-btn" data-section="Audit">
+          <span class="nav-icon">≡</span>
+          <span>Audit Log</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="proto-tag">2-WAY RSA HYBRID TLS/TCP</div>
+        <div class="muted small">Nhóm 1 - Đề tài 1 (Web) • Host Any</div>
+        <button id="logoutBtn" class="btn btn-secondary btn-sm btn-block" style="margin-top:8px;">Sign Out</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div>
+          <h1>Server Performance &amp; Telemetry</h1>
+          <p class="muted small">Live encrypted agent streams • PostgreSQL + SignalR (Web Edition)</p>
+        </div>
+
+        <div class="topbar-controls">
+          <span class="muted small">Monitor:</span>
+          <select id="agentSelector" class="select-ctrl"></select>
+
+          <div id="connPill" class="conn-pill disconnected">
+            <span class="dot"></span>
+            <span id="connPillText">Disconnected</span>
+          </div>
+
+          <select id="timeRangeSelect" class="select-ctrl">
+            <option value="0.25">15 minutes</option>
+            <option value="1" selected>1 hour</option>
+            <option value="6">6 hours</option>
+            <option value="24">24 hours</option>
+            <option value="168">7 days</option>
+          </select>
+
+          <button id="exportCsvBtn" class="btn btn-secondary">Export CSV</button>
+          <button id="refreshBtn" class="btn btn-primary">↻ Refresh</button>
+        </div>
+      </header>
+
+      <!-- KPI STRIP -->
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">TOTAL NODES</div>
+          <div class="kpi-row">
+            <span id="kpiTotalNodes" class="kpi-value">0</span>
+            <span class="muted small">Registered</span>
+          </div>
+        </div>
+        <div class="kpi-card kpi-green">
+          <div class="kpi-label">ONLINE</div>
+          <div class="kpi-row">
+            <span id="kpiOnlineNodes" class="kpi-value text-green">0</span>
+            <span class="muted small">Healthy stream</span>
+          </div>
+        </div>
+        <div class="kpi-card kpi-red">
+          <div class="kpi-label">OFFLINE</div>
+          <div class="kpi-row">
+            <span id="kpiOfflineNodes" class="kpi-value text-red">0</span>
+            <span class="muted small">Heartbeat timeout</span>
+          </div>
+        </div>
+        <div class="kpi-card kpi-amber">
+          <div class="kpi-label">ACTIVE ALERTS</div>
+          <div class="kpi-row">
+            <span id="kpiActiveAlerts" class="kpi-value text-amber">0</span>
+            <span id="kpiCriticalAlerts" class="text-red small">0 critical</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="viewOverview" class="view-section">
+        <div class="overview-top-grid">
+          <div class="card gauge-card">
+            <div class="card-title">CPU utilization</div>
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 140 140" class="gauge-svg">
+                <circle cx="70" cy="70" r="54" class="gauge-bg" />
+                <circle id="cpuGaugeArc" cx="70" cy="70" r="54" class="gauge-fg gauge-cpu" />
+              </svg>
+              <div class="gauge-center">
+                <div id="cpuGaugeText" class="gauge-pct">0.0%</div>
+                <div class="muted xs">0% — 100%</div>
+              </div>
+            </div>
+            <div id="cpuStatusBadge" class="status-pill ok">CPU: OK</div>
+          </div>
+
+          <div class="card gauge-card">
+            <div class="card-title">RAM used %</div>
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 140 140" class="gauge-svg">
+                <circle cx="70" cy="70" r="54" class="gauge-bg" />
+                <circle id="ramGaugeArc" cx="70" cy="70" r="54" class="gauge-fg gauge-ram" />
+              </svg>
+              <div class="gauge-center">
+                <div id="ramGaugeText" class="gauge-pct">0.0%</div>
+                <div id="ramBytesText" class="muted xs">0 / 0 GB</div>
+              </div>
+            </div>
+            <div id="ramStatusBadge" class="status-pill ok">RAM: OK</div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <div class="card-title">Real-Time Telemetry Stream <span id="streamAgentChip" class="agent-chip">—</span></div>
+              <div class="legend-inline">
+                <span class="leg"><i style="background:#10B981"></i>CPU</span>
+                <span class="leg"><i style="background:#38BDF8"></i>RAM</span>
+                <span class="leg"><i style="background:#A855F7"></i>Disk</span>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="telemetryChart"></canvas>
+            </div>
+            <div class="stats-bar">
+              <span>system.cpu.percent</span>
+              <span>Current: <b id="statCpuCur" class="text-green">0.00%</b></span>
+              <span>Min: <b id="statCpuMin">0.00%</b></span>
+              <span>Max: <b id="statCpuMax">0.00%</b></span>
+              <span>Avg (CPU / RAM): <b id="statAvgCombo">0.0% / 0.0%</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px;">
+          <div class="card-header">
+            <div class="card-title">Network Traffic — Upload / Download</div>
+            <div class="legend-inline">
+              <span class="leg"><i style="background:#F59E0B"></i>Upload</span>
+              <span class="leg"><i style="background:#38BDF8"></i>Download</span>
+              <span class="muted xs" id="netUnitLabel">B/s · KiB/s · MiB/s</span>
+            </div>
+          </div>
+          <div class="chart-box-sm">
+            <canvas id="networkChart"></canvas>
+          </div>
+        </div>
+
+        <div class="overview-bottom-grid">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Monitored Nodes</div>
+              <span class="muted xs">Click row to inspect</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>AGENT ID</th><th>IP ADDRESS</th><th>CPU</th><th>RAM</th><th>STATUS</th></tr>
+                </thead>
+                <tbody id="overviewNodesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Live Incidents &amp; Alerts</div>
+              <span class="muted xs">Top 10 recent</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>SEV</th><th>TYPE</th><th>MESSAGE</th><th>TIME</th><th>ACTION</th></tr>
+                </thead>
+                <tbody id="overviewAlertsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: NODES & SERVICES -->
+      <section id="viewNodes" class="view-section hidden">
+        <div class="card" style="margin-bottom:12px;">
+          <div class="command-bar">
+            <div class="command-title">
+              <span>🔒 Encrypted Remote Command (Server → Agent)</span>
+              <span id="cmdTargetChip" class="agent-chip">—</span>
+            </div>
+            <div class="command-actions">
+              <button class="btn btn-primary admin-only" data-cmd="POLL_NOW">⚡ Poll Now</button>
+              <button class="btn btn-secondary admin-only" data-cmd="PING_AGENT">🏓 Ping Agent</button>
+              <button class="btn btn-secondary admin-only" data-cmd="ROTATE_SESSION">🔄 Rotate Session</button>
+              <button id="revokeKeyBtn" class="btn btn-danger admin-only">🔑 Revoke Key</button>
+              <button id="deleteAgentBtn" class="btn btn-danger admin-only">🗑 Delete Agent</button>
+              <span class="muted small">Interval (s):</span>
+              <select id="intervalSelect" class="select-ctrl admin-only">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="5" selected>5</option>
+                <option value="10">10</option>
+                <option value="15">15</option>
+                <option value="30">30</option>
+                <option value="60">60</option>
+              </select>
+              <button id="applyIntervalBtn" class="btn btn-secondary admin-only">Apply</button>
+            </div>
+          </div>
+          <div id="lastCmdStatus" class="cmd-status">Ready — select an online Agent to send RSA/ECDHE-encrypted commands.</div>
+        </div>
+
+        <div class="card" style="margin-bottom:12px;">
+          <div class="card-header"><div class="card-title">Registered Agents Fleet</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>AGENT ID</th><th>HOSTNAME</th><th>IP ADDRESS</th><th>OS</th><th>OS VERSION</th>
+                  <th>CPU</th><th>RAM</th><th>NET ↓</th><th>NET ↑</th><th>RTT</th><th>LOSS</th><th>LAST SEEN</th><th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody id="fleetNodesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtab-bar">
+            <button class="subtab-btn active" data-subtab="Disks">Mounted Disks</button>
+            <button class="subtab-btn" data-subtab="Services">Monitored Services</button>
+            <button class="subtab-btn" data-subtab="Processes">Top Processes</button>
+            <button class="subtab-btn" data-subtab="NetIf">Network Interfaces</button>
+          </div>
+          <div id="subtabContent" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: ALERTS & SECURITY -->
+      <section id="viewAlerts" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Security &amp; Threshold Incident Center</div>
+            <div class="filter-bar">
+              <label class="chk-label"><input type="checkbox" id="showResolvedChk" /> Show resolved</label>
+              <button class="filter-btn active" data-sev="ALL">All</button>
+              <button class="filter-btn" data-sev="CRITICAL">Critical</button>
+              <button class="filter-btn" data-sev="WARNING">Warning</button>
+              <button class="filter-btn" data-sev="NEW_AGENT">New Agent</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>AGENT</th><th>TYPE</th><th>SEVERITY</th><th>RESOURCE</th><th>MESSAGE</th><th>CREATED</th><th>ACTION</th></tr>
+              </thead>
+              <tbody id="alertsCenterTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: CONNECTION & HEALTH -->
+      <section id="viewConnection" class="view-section hidden">
+        <div class="card" style="max-width:760px;">
+          <div class="card-title">SignalR Hub &amp; API Diagnostics</div>
+          <p class="muted small" style="margin:6px 0 16px;">Monitor realtime channel health, measure SignalR round-trip latency, or trigger manual reconnection.</p>
+
+          <div class="diag-box">
+            <div class="diag-row"><span class="muted">Connection Status:</span><b id="diagStatus" class="text-accent">Disconnected</b></div>
+            <div class="diag-row"><span class="muted">Last Connected:</span><span id="diagLastConn">—</span></div>
+            <div class="diag-row"><span class="muted">Last Ping Result:</span><span id="diagPingRes" class="text-green">—</span></div>
+            <div class="diag-row"><span class="muted">Last Updated:</span><span id="diagLastUpd">—</span></div>
+            <div class="diag-row"><span class="muted">Target Server / Mode:</span><span id="diagTargetInfo">—</span></div>
+          </div>
+
+          <div style="display:flex;gap:10px;margin-top:14px;">
+            <button id="pingServerBtn" class="btn btn-primary">⚡ Ping Server</button>
+            <button id="reconnectBtn" class="btn btn-secondary">↻ Reconnect SignalR</button>
+            <button id="disconnectBtn" class="btn btn-secondary text-red">■ Disconnect</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: AUDIT LOG -->
+      <section id="viewAudit" class="view-section hidden">
+        <div class="card">
+          <div class="card-header"><div class="card-title">Administrative Audit Trail</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>TIME</th><th>ACTOR</th><th>ACTION</th><th>ENTITY</th><th>ID</th><th>DETAILS</th></tr>
+              </thead>
+              <tbody id="auditLogTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOOTER STATUS BAR -->
+      <footer class="statusbar">
+        <span id="globalStatusMsg" class="text-muted-status">Ready</span>
+        <span id="userRoleLabel" class="muted small">User: —</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

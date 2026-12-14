@@ -1139,7 +1139,7 @@ public sealed class RsaHybridEnvelopeService : IDisposable
         Buffer.BlockCopy(clientNonce, 0, salt, 0, clientNonce.Length);
         Buffer.BlockCopy(serverNonce, 0, salt, clientNonce.Length, serverNonce.Length);
 
-        byte[] infoPrefix = Encoding.UTF8.GetBytes($"NetPulse-Session-v2|{agentId}|{sessionId}");
+        byte[] infoPrefix = Encoding.UTF8.GetBytes($"Nhóm 1 - Đề tài 1-Session-v2|{agentId}|{sessionId}");
         byte[] info = new byte[infoPrefix.Length + transcriptHash.Length];
         Buffer.BlockCopy(infoPrefix, 0, info, 0, infoPrefix.Length);
         Buffer.BlockCopy(transcriptHash, 0, info, infoPrefix.Length, transcriptHash.Length);

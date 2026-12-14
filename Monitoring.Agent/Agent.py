@@ -1020,7 +1020,7 @@ def complete_hello_ack(
     pending.eph_key = None
 
     salt = pending.client_nonce + server_nonce
-    info = f"NetPulse-Session-v2|{agent_id}|{session_id}".encode("utf-8") + transcript_hash
+    info = f"Nhóm 1 - Đề tài 1-Session-v2|{agent_id}|{session_id}".encode("utf-8") + transcript_hash
     master = bytearray(HKDF(master=bytes(z), key_len=72, salt=salt, hashmod=SHA256, num_keys=1, context=info))
     try:
         return SessionCryptoContext(agent_id, session_id, bytes(master), ttl_seconds)

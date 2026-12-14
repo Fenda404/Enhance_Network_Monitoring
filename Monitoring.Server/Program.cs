@@ -181,7 +181,10 @@ var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
     .Get<string[]>() ?? Array.Empty<string>();
 
-if (allowedOrigins.Length == 0)
+var allowAnyOrigin = builder.Configuration.GetValue("Cors:AllowAnyOrigin", false)
+    || allowedOrigins.Contains("*");
+
+if (!allowAnyOrigin && allowedOrigins.Length == 0)
 {
     throw new InvalidOperationException(
         "No CORS origins have been configured.");
@@ -191,8 +194,16 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("DashboardCors", policy =>
     {
+        if (allowAnyOrigin)
+        {
+            policy.SetIsOriginAllowed(_ => true);
+        }
+        else
+        {
+            policy.WithOrigins(allowedOrigins);
+        }
+
         policy
-            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
@@ -208,9 +219,27 @@ var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<MonitoringDbContext>();
-    await db.Database.MigrateAsync();
+    try
+    {
+        await db.Database.MigrateAsync();
+    }
+    catch (Npgsql.PostgresException ex) when (ex.SqlState == "3D000")
+    {
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
+        string targetDb = csb.Database ?? "MonitoringDB";
+        csb.Database = "postgres";
+        await using (var adminConn = new Npgsql.NpgsqlConnection(csb.ConnectionString))
+        {
+            await adminConn.OpenAsync();
+            await using var cmd = adminConn.CreateCommand();
+            string safeDb = targetDb.Replace("\"", "\"\"");
+            cmd.CommandText = $"CREATE DATABASE \"{safeDb}\"";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        await db.Database.MigrateAsync();
+    }
 
-    if (app.Environment.IsDevelopment() && !await db.Users.AnyAsync())
+    if (!await db.Users.AnyAsync())
     {
         db.Users.AddRange(
             new UserEntity
@@ -231,13 +260,22 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 }
 
-if (app.Environment.IsDevelopment())
+bool swaggerEnabled = app.Environment.IsDevelopment()
+    || app.Configuration.GetValue("Swagger:Enabled", true);
+if (swaggerEnabled)
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+bool forceHttpsRedirection = app.Configuration.GetValue("ForceHttpsRedirection", false);
+string configuredUrls = builder.Configuration["urls"]
+    ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS")
+    ?? string.Empty;
+if (forceHttpsRedirection && configuredUrls.Contains("https://", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseHttpsRedirection();
+}
 app.UseRouting();
 app.UseCors("DashboardCors");
 app.UseRateLimiter();

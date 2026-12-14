@@ -48,7 +48,7 @@
                                    Foreground="{StaticResource SuccessBrush}"
                                    FontSize="10"
                                    FontWeight="Bold"/>
-                        <TextBlock Text="NetPulse Engine v1.0"
+                        <TextBlock Text="Nhóm 1 - Đề tài 1 Engine v1.0"
                                    Foreground="#64748B"
                                    FontSize="11"
                                    Margin="0,3,0,0"/>
@@ -1279,7 +1279,7 @@
                                FontSize="11"
                                Margin="0,0,12,0"
                                VerticalAlignment="Center"/>
-                    <TextBlock Text="NetPulse Enterprise Monitoring • Encrypted Real-Time Channel"
+                    <TextBlock Text="Nhóm 1 - Đề tài 1 • Encrypted Real-Time Channel"
                                Foreground="#475569"
                                FontSize="11"
                                VerticalAlignment="Center"/>

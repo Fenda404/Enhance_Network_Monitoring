@@ -169,7 +169,7 @@ async def main_async(count: int, rounds: int, interval: float, inject_fault: boo
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Simulate concurrent NetPulse Monitoring Agents")
+    parser = argparse.ArgumentParser(description="Simulate concurrent Nhóm 1 - Đề tài 1 Monitoring Agents")
     parser.add_argument("--agents", type=int, default=15, help="Number of concurrent agents (10-30)")
     parser.add_argument("--rounds", type=int, default=3, help="Metric rounds per agent")
     parser.add_argument("--interval", type=float, default=1.0, help="Seconds between rounds")
