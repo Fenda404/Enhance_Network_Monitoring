@@ -1,56 +1,87 @@
-# Realtime Network Monitoring — Protocol v2 (Authenticated ECDHE + AES-256-GCM + Zlib + RBAC)
+# Hệ thống Giám sát Mạng Thời gian thực (Realtime Network Monitoring)
 
-Hệ thống giám sát mạng & tài nguyên thời gian thực gồm 4 project chính (`Monitoring.Shared`, `Monitoring.Agent`, `Monitoring.Server`, `Monitoring.WPF`) và 1 project kiểm thử (`Monitoring.Tests`).
+**Nhóm 1 - Đề tài 1**
 
-## 1. Kiến trúc & Bảo mật truyền tải (Protocol v2)
+Hệ thống giám sát tài nguyên, dịch vụ TCP và tiến trình mạng theo thời gian thực dựa trên kiến trúc Client–Server bảo mật nhiều lớp:
 
-- **Zero-Touch Auto-Enrollment (`REGISTER` / `REGISTER_ACK`, không nén):**
-  - Đặt `"agentId": "AUTO"` trong `Monitoring.Agent/config.json` (kèm `enrollmentToken`).
-  - Agent tự sinh khóa **RSA-3072** (`keys/agent_private.pem`), gửi `REGISTER` mã hóa RSA-OAEP-SHA256 + AES-256-GCM và ký PoP RSA-PSS-SHA256.
-  - Server xác minh `EnrollmentToken` (`FixedTimeEquals`), cấp `AgentId`/`KeyId`, lưu khóa công khai vào `keys/agents/<AgentId>_public.pem` + `keys/enrolled_agents.json`.
-- **Pha 1 — Authenticated ECDHE Handshake (`HELLO` ↔ `HELLO_ACK`, PFS):**
-  - Trao đổi khóa tạm **ECDHE NIST P-256 (`secp256r1`)** định dạng SPKI Base64, xác thực 2 chiều bằng chữ ký **RSA-3072 PSS-SHA256** trên `transcriptHash`.
-  - Dẫn xuất 72 bytes bằng **HKDF-SHA256** tách riêng 2 chiều (`K_a2s`, `K_s2a`, `ivSalt_a2s`, `ivSalt_s2a`) và hủy ngay khóa riêng ECDHE tạm khỏi RAM (`ZeroMemory`).
-- **Pha 2 — Compress-then-Encrypt (`METRIC`, `HEARTBEAT`, `COMMAND`, `COMMAND_ACK`):**
-  - Nén `zlib` (RFC 1950) khi payload JSON `>= 256 bytes`, chặn Zip Bomb tối đa **4 MiB**.
-  - Mã hóa **AES-256-GCM** với Nonce 96-bit `ivSalt (4B) || seq (8B Big-Endian)` tăng đơn điệu chống Replay, AAD gắn ngữ cảnh `v2|dir|type|agentId|sessionId|seq|comp|ts`, đóng gói NDJSON 1 lớp Base64.
-  - Xoay vòng khóa phiên (`ROTATE_SESSION`) tự động theo `ttlSeconds` (mặc định 900s), `100_000` gói hoặc theo lệnh từ WPF (ghi `AuditLog`: `AgentSessionRotated`).
-- **Tính năng vận hành & giám sát:**
-  - `HEARTBEAT` 5s độc lập chu kỳ `METRIC`, `POLL_NOW`, `PING_AGENT`, `SET_INTERVAL`, `Revoke Key`, `Delete Agent` (xóa DB + RAM state + đồng bộ SignalR `AgentDeleted`).
-  - `Monitoring.Agent`: chạy `asyncio` đơn luồng (an toàn TLS 1.3), bộ đệm ngoại tuyến `buffer/offline_metrics.json` (tối đa 200 bản ghi), kiểm tra Layer 7 HTTP/HTTPS & hạn chứng chỉ SSL (`certWarnDays`).
-  - `Monitoring.Server`: hàng đợi Webhook bất đồng bộ (`AlertWebhookQueue` + `AlertWebhookWorker`), JWT + RBAC (`Admin` / `Viewer`), Rate Limiting HTTP + tự động chặn IP TCP gửi sai quá 5 lần/phút trong 3 phút.
-  - `Monitoring.WPF`: đăng nhập JWT (ẩn/khóa nút điều khiển với `Viewer`), SignalR qua header `Authorization: Bearer`, Top 10 ổn định + thanh cuộn dọc, xuất CSV chống Formula Injection.
+- **Lớp truyền tải TLSv1.2+**: Bảo vệ kênh TCP giữa `Monitoring.Agent` và `Monitoring.Server` (cổng mặc định `9000`).
+- **Giao thức Protocol v2 (ECDHE-P256 + HKDF-SHA256 + RSA-3072 PSS + AES-256-GCM)**: Trao đổi khóa phiên có Perfect Forward Secrecy (PFS), nén ZLIB tùy chọn và mã hóa xác thực AEAD trên từng khung dữ liệu NDJSON.
+- **Auto-Enrollment & Ràng buộc danh tính**: Tự động cấp phát `AgentId` và ràng buộc cặp khóa RSA-3072 kèm `Hostname` để tránh trùng lặp định danh khi nhân bản máy ảo hoặc đổi phiên Agent.
 
-## 2. Cấu hình bí mật & Khởi chạy lần đầu
+---
 
-1. **Tạo khóa RSA-3072 (không commit lên Git):**
-   ```powershell
-   cd Monitoring.Agent
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r Requirements.txt
-   python generate_dev_keys.py
-   ```
-2. **Cấu hình bí mật từ `appsettings.example.json`:**
-   - Sao chép `Monitoring.Server/appsettings.example.json` và `Monitoring.WPF/appsettings.example.json` (hoặc dùng biến môi trường / `.NET User Secrets` cho `ConnectionStrings:DefaultConnection`, `Security:DashboardApiKey`, `Security:JwtSecret`, `TcpServer:EnrollmentToken`).
-3. **Database PostgreSQL (`MonitoringDB`):**
-   - Server giữ nguyên lịch sử telemetry và chạy `MigrateAsync()` cho migration mới (bao gồm bảng `Users` với tài khoản dev `admin` / `Admin123!` và `viewer` / `Viewer123!`).
-4. **Chạy hệ thống:**
-   - Khởi động `Monitoring.Server` (HTTPS `:7029`, TCP `:9000`), `python Monitoring.Agent/Agent.py`, và `Monitoring.WPF`.
+## Cấu trúc Mã nguồn
 
-## 3. Triển khai trên máy ảo Windows 10
+| Thành phần | Công nghệ | Vai trò |
+|---|---|---|
+| `Monitoring.Shared` | .NET 8 Class Library | DTO dùng chung, hằng số và cấu trúc dữ liệu API/SignalR |
+| `Monitoring.Server` | ASP.NET Core 8 + EF Core + Npgsql + SignalR | TCP Server nhận telemetry (`:9000`), REST API (`:7029` HTTPS / `:5224` HTTP), đánh giá cảnh báo và lưu PostgreSQL |
+| `Monitoring.Web` | ASP.NET Core 8 Razor/Static Web + Reverse Proxy | Dashboard web host mọi địa chỉ (`http://0.0.0.0:5173`), giao tiếp `Monitoring.Server` |
+| `Monitoring.WPF` | .NET 8 WPF Desktop (Windows) | Dashboard desktop thời gian thực kết nối REST API & SignalR Hub |
+| `Monitoring.Agent` | Python 3 + `psutil` + `pycryptodome` | Thu thập CPU, RAM, Disk, Network, Services, Processes, hỗ trợ Offline Buffer |
+| `Installers/Monitoring.Installer.Server` | .NET 8 WPF Installer | Trình cài đặt Server/Web/WPF kèm sinh chứng chỉ TLS & cấu hình |
+| `Installers/Monitoring.Installer.Agent` | .NET 8 WPF Installer | Trình cài đặt Agent (đóng gói kèm `MonitoringAgent.exe`, CA cert & tùy chọn sinh private key mới) |
 
-1. Cài Python 3.11+ và `pip install -r Requirements.txt`.
-2. Chép 4 tệp: `Agent.py`, `Requirements.txt`, `config.json`, `keys/server_public.pem`.
-3. Sửa `"serverHost"` trong `config.json` thành IP máy chạy `Monitoring.Server`, giữ `"agentId": "AUTO"` và `"enrollmentToken"` khớp Server, mở cổng TCP `9000` trên Firewall máy Server rồi chạy `python Agent.py`.
+---
 
-## 4. Kiểm thử & Giả lập tải
+## Yêu cầu Môi trường (Chạy từ Mã nguồn)
 
-```powershell
-# Chạy bộ unit test xUnit (.NET 8)
-dotnet test Monitoring.Tests\Monitoring.Tests.csproj
+- **.NET SDK 8.0** (Desktop Runtime 8.0 trên Windows để chạy `Monitoring.WPF` và `Installers`)
+- **PostgreSQL** (mặc định `Host=localhost;Port=5432;Database=MonitoringDB`)
+- **Python 3.10+** và các gói trong `Monitoring.Agent/Requirements.txt`:
+  ```bash
+  pip install -r Monitoring.Agent/Requirements.txt
+  ```
 
-# Giả lập 15 Agent đồng thời + tiêm sự cố & đo benchmark nén Zlib
-cd Monitoring.Agent
-python simulate_agents.py --agents 15 --rounds 3 --inject-fault
+---
+
+## Thiết lập Khóa & Chứng chỉ trước khi chạy
+
+Các tệp khóa và chứng chỉ (`.pem`, `.pfx`, `.crt`, `.key`, `enrolled_agents.json`) không được đưa lên Git vì lý do bảo mật. Trước khi chạy hệ thống với `UseTls: true`:
+
+1. Chuẩn bị cặp khóa RSA-3072 cho Server (`Monitoring.Server/keys/server_private.pem`) và đặt khóa công khai tương ứng tại `Monitoring.Agent/keys/server_public.pem`.
+2. Chuẩn bị chứng chỉ TLS (`Monitoring.Server/certs/server_tls.pfx`) khớp với `TcpServer:CertificatePassword` trong `Monitoring.Server/appsettings.json`, và chứng chỉ CA tin cậy tại `certs/monitoring_ca.crt` cho `Monitoring.Agent` / `Monitoring.WPF`.
+3. Kiểm tra chuỗi kết nối PostgreSQL trong `Monitoring.Server/appsettings.json` (`ConnectionStrings:DefaultConnection`).
+
+---
+
+## Hướng dẫn Chạy từ Mã nguồn
+
+### 1. Chạy Server (`Monitoring.Server`)
+```bash
+dotnet run --project Monitoring.Server/Monitoring.Server.csproj
 ```
+- TCP Agent Listener: `0.0.0.0:9000` (TLSv1.2+)
+- REST API & SignalR Hub: `https://*:7029` và `http://*:5224`
+
+### 2. Chạy Web Dashboard (`Monitoring.Web`)
+```bash
+dotnet run --project Monitoring.Web/Monitoring.Web.csproj
+```
+- Giao diện Web lắng nghe tại `http://0.0.0.0:5173`.
+
+### 3. Chạy Desktop Dashboard (`Monitoring.WPF` - Windows)
+```bash
+dotnet run --project Monitoring.WPF/Monitoring.WPF.csproj
+```
+
+### 4. Chạy Agent (`Monitoring.Agent`)
+Chỉnh `serverHost`, `serverPort` và `enrollmentToken` trong `Monitoring.Agent/config.json`, sau đó chạy:
+```bash
+python Monitoring.Agent/Agent.py
+```
+- **Tạo private key mới cho phiên Agent khác** (tránh dùng lại khóa/định danh cũ khi copy giữa các máy):
+  ```bash
+  python Monitoring.Agent/Agent.py --new-key
+  ```
+- **Chỉ sinh sẵn `keys/agent_private.pem` mới rồi thoát**:
+  ```bash
+  python Monitoring.Agent/Agent.py --gen-key-only
+  ```
+
+---
+
+## Quy ước Git
+
+- Repo chỉ lưu **mã nguồn sạch** (không chứa `bin/`, `obj/`, `.vs/`, `release/`, `payload.zip`, file `.exe`, `.zip`, `.docx`, `.pdf`, hay khóa/chứng chỉ thực tế).
+- Khi cần đóng gói bộ cài đặt trên Windows, chạy `Installers` sau khi tạo `payload.zip` tương ứng cho Server và Agent.

@@ -145,6 +145,21 @@ public sealed class AgentKeyRegistryStore
                     if (existingEntry.ValidUntilUtc.HasValue && existingEntry.ValidUntilUtc.Value <= DateTimeOffset.UtcNow)
                         throw new CryptographicException($"Agent '{existingId}' key registration has expired.");
 
+                    if (!IsSameHostnameForKey(existingId, existingEntry, request.Hostname))
+                    {
+                        string boundHost = string.IsNullOrWhiteSpace(existingEntry.Hostname)
+                            ? existingId
+                            : $"{existingEntry.Hostname} ({existingId})";
+                        throw new CryptographicException(
+                            $"RSA public key already belongs to host '{boundHost}'. Generate a new agent_private.pem (--new-key) for '{request.Hostname}'.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(existingEntry.Hostname) && !string.IsNullOrWhiteSpace(request.Hostname))
+                    {
+                        existingEntry.Hostname = request.Hostname.Trim();
+                        PersistDynamicRegistryUnsafe();
+                    }
+
                     _logger.LogInformation(
                         "Auto-enrollment matched existing RSA public key -> returning existing AgentId {AgentId} (KeyId: {KeyId}).",
                         existingId, existingEntry.KeyId);
@@ -223,6 +238,7 @@ public sealed class AgentKeyRegistryStore
             {
                 KeyId = keyId,
                 PublicKeyPath = relativeKeyPath,
+                Hostname = (request.Hostname ?? string.Empty).Trim(),
                 Enabled = true,
                 ValidUntilUtc = null
             };
@@ -313,7 +329,7 @@ public sealed class AgentKeyRegistryStore
         }
     }
 
-    private string GenerateUniqueAgentIdUnsafe(string? hostname)
+    private static string NormalizeHostToken(string? hostname)
     {
         string rawHost = (hostname ?? string.Empty).Trim().ToUpperInvariant();
         string cleanHost = Regex.Replace(rawHost, "[^A-Z0-9-]", "-");
@@ -322,6 +338,28 @@ public sealed class AgentKeyRegistryStore
             cleanHost = "NODE";
         if (cleanHost.Length > 20)
             cleanHost = cleanHost[..20].TrimEnd('-');
+        return cleanHost;
+    }
+
+    private static bool IsSameHostnameForKey(string existingAgentId, TrustedAgentKeyOptions existingEntry, string? incomingHostname)
+    {
+        string incomingNorm = NormalizeHostToken(incomingHostname);
+        if (!string.IsNullOrWhiteSpace(existingEntry.Hostname))
+            return string.Equals(NormalizeHostToken(existingEntry.Hostname), incomingNorm, StringComparison.OrdinalIgnoreCase);
+
+        // Fallback for legacy enrolled_agents.json entries lacking Hostname: AGT-<HOST>-<6HEX>
+        if (existingAgentId.StartsWith("AGT-", StringComparison.OrdinalIgnoreCase) && existingAgentId.Length > 11 && existingAgentId[^7] == '-')
+        {
+            string embeddedHost = existingAgentId[4..^7];
+            return string.Equals(embeddedHost, incomingNorm, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
+    }
+
+    private string GenerateUniqueAgentIdUnsafe(string? hostname)
+    {
+        string cleanHost = NormalizeHostToken(hostname);
 
         for (int attempt = 0; attempt < 32; attempt++)
         {

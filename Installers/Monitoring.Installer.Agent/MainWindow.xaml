@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Realtime Networking Monitoring — Agent Setup"
         Width="640"
-        Height="700"
+        Height="735"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         Background="#0B1120"
@@ -108,6 +108,7 @@
                     </StackPanel>
                 </Border>
 
+                <CheckBox x:Name="NewKeyChk" Content="Generate brand-new RSA-3072 Private Key &amp; Agent ID (prevent duplicate ID)" IsChecked="True" Foreground="#38BDF8" Margin="0,0,0,5"/>
                 <CheckBox x:Name="AutoStartChk" Content="Register Auto-Start Windows Task on Boot" IsChecked="True" Foreground="#CBD5E1" Margin="0,0,0,5"/>
                 <CheckBox x:Name="LaunchChk" Content="Start MonitoringAgent.exe immediately after install" IsChecked="True" Foreground="#CBD5E1" Margin="0,0,0,8"/>
 

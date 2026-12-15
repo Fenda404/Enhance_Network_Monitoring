@@ -70,6 +70,8 @@ public sealed class TrustedAgentKeyOptions
 
     public string PublicKeyPath { get; set; } = string.Empty;
 
+    public string Hostname { get; set; } = string.Empty;
+
     public bool Enabled { get; set; } = true;
 
     public DateTimeOffset? ValidUntilUtc { get; set; }

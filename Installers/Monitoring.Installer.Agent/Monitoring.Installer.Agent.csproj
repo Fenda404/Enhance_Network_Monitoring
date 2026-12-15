@@ -16,6 +16,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="payload.zip" />
+    <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
   </ItemGroup>
 </Project>

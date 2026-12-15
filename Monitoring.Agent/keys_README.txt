@@ -1,11 +1,18 @@
-Chạy lệnh sau một lần để sinh cặp khóa RSA-3072 phát triển cho cả Server và Agent:
+Cấu hình khóa RSA-3072 giữa Monitoring.Server và Monitoring.Agent:
 
-    python generate_dev_keys.py
+1. Khóa của Server (tạo bằng OpenSSL hoặc bộ cài đặt Monitoring.Installer.Server):
+   - Monitoring.Server/keys/server_private.pem   (Khóa bí mật RSA-3072 của Server - KHÔNG commit lên Git)
+   - Monitoring.Agent/keys/server_public.pem     (Khóa công khai RSA-3072 tương ứng của Server)
 
-Các tệp khóa sẽ được tạo tại:
-  - Monitoring.Agent/keys/agent_private.pem             (Khóa bí mật của Agent - bảo mật tuyệt đối)
-  - Monitoring.Agent/keys/server_public.pem             (Khóa công khai của Server - mã hóa uplink & xác minh lệnh downlink)
-  - Monitoring.Server/keys/server_private.pem           (Khóa bí mật của Server - bảo mật tuyệt đối)
-  - Monitoring.Server/keys/agents/WEB-SRV-01_public.pem (Khóa công khai của Agent - xác minh uplink & mã hóa lệnh downlink)
+2. Khóa của từng Agent:
+   - Monitoring.Agent/keys/agent_private.pem     (Tự động sinh khi chạy Agent lần đầu nếu chưa có)
+   - Để tạo mới private key cho phiên Agent khác trên máy đích:
+       python Agent.py --gen-key-only
+     hoặc chạy trực tiếp với key mới và xóa cache định danh cũ:
+       python Agent.py --new-key
 
-KHÔNG commit các tệp .pem lên Git.
+3. Chứng chỉ TLS (khi UseTls = true):
+   - Server: Monitoring.Server/certs/server_tls.pfx
+   - Agent & WPF: certs/monitoring_ca.crt
+
+LƯU Ý BẢO MẬT: KHÔNG commit các tệp *.pem, *.pfx, *.crt, *.key hoặc enrolled_agents.json lên Git.

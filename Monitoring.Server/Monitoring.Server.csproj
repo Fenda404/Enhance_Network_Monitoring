@@ -31,8 +31,8 @@
 
   <ItemGroup>
     <Content Include="certs\**" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="keys\server_private.pem" CopyToOutputDirectory="PreserveNewest" />
-    <Content Update="keys\enrolled_agents.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="keys\server_private.pem" CopyToOutputDirectory="PreserveNewest" Condition="Exists('keys\server_private.pem')" />
+    <Content Update="keys\enrolled_agents.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('keys\enrolled_agents.json')" />
   </ItemGroup>
 
 </Project>

@@ -758,7 +758,7 @@ public sealed class RsaHybridEnvelopeService : IDisposable
         if (!File.Exists(serverKeyPath))
         {
             _logger.LogWarning(
-                "Server RSA private key not found at {Path}. Run Monitoring.Agent/generate_dev_keys.py before connecting Agents.",
+                "Server RSA private key not found at {Path}. Provision keys/server_private.pem and Monitoring.Agent/keys/server_public.pem before connecting Agents.",
                 serverKeyPath);
         }
 

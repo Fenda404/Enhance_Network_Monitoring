@@ -17,7 +17,8 @@ public partial class App : Application
             var opts = new AgentInstallOptions
             {
                 LaunchAfterInstall = !Array.Exists(args, a => a.Equals("--no-launch", StringComparison.OrdinalIgnoreCase)),
-                RegisterAutoStartTask = !Array.Exists(args, a => a.Equals("--no-task", StringComparison.OrdinalIgnoreCase))
+                RegisterAutoStartTask = !Array.Exists(args, a => a.Equals("--no-task", StringComparison.OrdinalIgnoreCase)),
+                GenerateNewPrivateKey = !Array.Exists(args, a => a.Equals("--keep-key", StringComparison.OrdinalIgnoreCase))
             };
             for (int i = 0; i < args.Length - 1; i++)
             {

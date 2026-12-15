@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
 import base64
 import hashlib
@@ -8,6 +9,7 @@ import json
 import math
 import os
 import platform
+import re
 import socket
 import ssl
 import struct
@@ -212,7 +214,7 @@ def load_config() -> dict[str, Any]:
     return normalized
 
 
-def load_or_generate_keys(config: dict[str, Any]):
+def load_or_generate_keys(config: dict[str, Any], force_new_key: bool = False):
     try:
         server_public = RSA.import_key(config["serverPublicKeyPath"].read_bytes())
     except (OSError, ValueError, IndexError) as exc:
@@ -222,9 +224,22 @@ def load_or_generate_keys(config: dict[str, Any]):
         raise AgentConfigError("server_public.pem phải là public key.")
 
     priv_path: Path = config["agentPrivateKeyPath"]
+    marker = _enrollment_marker_path(config)
+    if force_new_key:
+        if marker.is_file():
+            try:
+                marker.unlink()
+            except OSError:
+                pass
+        if priv_path.is_file():
+            try:
+                priv_path.unlink()
+            except OSError as exc:
+                raise AgentConfigError(f"Không thể xóa khóa cũ {priv_path}: {exc}") from exc
+
     if not priv_path.is_file():
-        label = "AUTO" if config.get("autoAssignId") else config["agentId"]
-        print(f"[*] Không tìm thấy {priv_path.name} -> Tự động sinh cặp khóa RSA-3072 mới cho {label}...")
+        label = "AUTO" if (force_new_key or config.get("autoAssignId")) else config["agentId"]
+        print(f"[*] {'Tạo mới' if force_new_key else 'Không tìm thấy ' + priv_path.name + ' -> Tự động sinh'} cặp khóa RSA-3072 mới cho {label}...")
         priv_path.parent.mkdir(parents=True, exist_ok=True)
         agent_private = RSA.generate(3072)
         priv_path.write_bytes(agent_private.export_key())
@@ -232,7 +247,7 @@ def load_or_generate_keys(config: dict[str, Any]):
             priv_path.chmod(0o600)
         except OSError:
             pass
-        print(f"[+] Đã lưu khóa bí mật Agent mới tại: {priv_path}")
+        print(f"[+] Đã lưu khóa bí mật Agent mới tại: {priv_path} (SHA-256={_public_key_sha256(agent_private)[:16]}...)")
     else:
         try:
             agent_private = RSA.import_key(priv_path.read_bytes())
@@ -1114,14 +1129,47 @@ def _public_key_sha256(agent_private) -> str:
     return hashlib.sha256(pub_der).hexdigest()
 
 
+def _sanitize_host_prefix(hostname: str) -> str:
+    clean = re.sub(r"[^A-Z0-9-]", "-", (hostname or "").strip().upper())
+    clean = re.sub(r"-{2,}", "-", clean).strip("-")
+    if not clean:
+        clean = "NODE"
+    if len(clean) > 20:
+        clean = clean[:20].rstrip("-")
+    return clean
+
+
+def _enrollment_matches_current_host(saved: dict[str, Any]) -> bool:
+    cur_host = socket.gethostname().strip()
+    saved_host = str(saved.get("hostname", "")).strip()
+    if saved_host:
+        return saved_host.lower() == cur_host.lower()
+    saved_agent_id = str(saved.get("agentId", "")).strip().upper()
+    if saved_agent_id.startswith("AGT-") and len(saved_agent_id) > 11 and saved_agent_id[-7] == "-":
+        embedded_host = saved_agent_id[4:-7]
+        return embedded_host == _sanitize_host_prefix(cur_host)
+    return True
+
+
 def restore_enrolled_identity(config: dict[str, Any], agent_private) -> bool:
-    """Khôi phục AgentId & KeyId đã được Server cấp phát từ keys/.enrolled nếu khớp khóa riêng."""
+    """Khôi phục AgentId & KeyId đã được Server cấp phát từ keys/.enrolled nếu khớp khóa riêng và đúng hostname."""
     marker = _enrollment_marker_path(config)
     if not marker.is_file():
         return False
     try:
         saved = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        return False
+
+    if not _enrollment_matches_current_host(saved):
+        print(
+            f"[!] Phát hiện keys/.enrolled thuộc máy khác "
+            f"('{saved.get('hostname') or saved.get('agentId')}' != '{socket.gethostname()}') -> hủy cache cũ để tránh trùng Agent ID."
+        )
+        try:
+            marker.unlink()
+        except OSError:
+            pass
         return False
 
     if (
@@ -1142,6 +1190,15 @@ def restore_enrolled_identity(config: dict[str, Any], agent_private) -> bool:
         return True
 
     return saved_agent_id == config["agentId"] and saved_key_id == config["keyId"]
+
+
+def reset_agent_identity(config: dict[str, Any], regenerate_key: bool = True):
+    """Xóa danh tính cũ và sinh private key RSA-3072 mới để tạo phiên Agent độc lập."""
+    config["agentId"] = "AUTO"
+    config["keyId"] = "AUTO"
+    config["autoAssignId"] = True
+    _, new_priv = load_or_generate_keys(config, force_new_key=regenerate_key)
+    return new_priv
 
 
 def is_already_enrolled(config: dict[str, Any], agent_private) -> bool:
@@ -1233,6 +1290,7 @@ def ensure_enrolled(sock: socket.socket, runtime: "AgentRuntime") -> None:
             {
                 "agentId": assigned_agent_id,
                 "keyId": assigned_key_id,
+                "hostname": socket.gethostname(),
                 "serverHost": config["serverHost"],
                 "serverPort": config["serverPort"],
                 "publicKeySha256": _public_key_sha256(runtime.agent_private),
@@ -1753,6 +1811,7 @@ async def ensure_enrolled_async(
             {
                 "agentId": assigned_agent_id,
                 "keyId": assigned_key_id,
+                "hostname": socket.gethostname(),
                 "serverHost": config["serverHost"],
                 "serverPort": config["serverPort"],
                 "publicKeySha256": _public_key_sha256(runtime.agent_private),
@@ -1926,10 +1985,40 @@ async def heartbeat_sender_loop_async(
             print(f"[!] Heartbeat error: {exc}")
 
 
-async def run_agent_async() -> None:
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="MonitoringAgent (Protocol v2 + TLSv1.2+)")
+    parser.add_argument(
+        "--new-key",
+        "--reset-key",
+        "--reset-identity",
+        action="store_true",
+        dest="new_key",
+        help="Delete cached .enrolled & old agent_private.pem, generate a fresh RSA-3072 key, and enroll a new Agent session.",
+    )
+    parser.add_argument(
+        "--gen-key-only",
+        action="store_true",
+        dest="gen_key_only",
+        help="Generate a fresh RSA-3072 keys/agent_private.pem (clearing old .enrolled) and exit.",
+    )
+    args, _ = parser.parse_known_args(argv)
+    return args
+
+
+async def run_agent_async(cli_args: argparse.Namespace | None = None) -> None:
+    if cli_args is None:
+        cli_args = parse_cli_args()
     config = load_config()
-    server_public, agent_private = load_or_generate_keys(config)
-    restored = restore_enrolled_identity(config, agent_private)
+    force_new = bool(cli_args.new_key or cli_args.gen_key_only)
+    server_public, agent_private = load_or_generate_keys(config, force_new_key=force_new)
+    if cli_args.gen_key_only:
+        print(f"[+] Hoàn tất tạo private key RSA-3072 mới cho phiên Agent tiếp theo: {config['agentPrivateKeyPath']}")
+        return
+
+    had_marker = _enrollment_marker_path(config).is_file()
+    restored = False if force_new else restore_enrolled_identity(config, agent_private)
+    if config.get("autoAssignId") and had_marker and not restored and not force_new:
+        agent_private = reset_agent_identity(config, regenerate_key=True)
     runtime = AgentRuntime(config, server_public, agent_private)
     offline_buffer = PersistentMetricBuffer(BASE_DIR / "buffer" / "offline_metrics.json", maxlen=200)
 
@@ -1974,6 +2063,7 @@ async def run_agent_async() -> None:
         poll_event = asyncio.Event()
         tasks: list[asyncio.Task[Any]] = []
 
+        handshake_phase = False
         try:
             print(f"[*] Connecting to Monitoring.Server {config['serverHost']}:{config['serverPort']}...")
             reader, writer = await open_async_connection(config)
@@ -1981,7 +2071,9 @@ async def run_agent_async() -> None:
             print(f"[+] Connected to Monitoring.Server (Local IP: {local_ip}).")
 
             await ensure_enrolled_async(reader, writer, runtime)
+            handshake_phase = True
             await perform_ecdhe_handshake_async(reader, writer, runtime)
+            handshake_phase = False
 
             send_queue: asyncio.Queue[str] = asyncio.Queue(maxsize=256)
             tasks = [
@@ -2007,7 +2099,7 @@ async def run_agent_async() -> None:
                     with runtime.rotation_lock:
                         if runtime.pending_handshake is None:
                             runtime.handshake_ready_event.clear()
-                            hello_frame, pending = create_hello_handshake(config, agent_private)
+                            hello_frame, pending = create_hello_handshake(config, runtime.agent_private)
                             runtime.pending_handshake = pending
                             await send_queue.put(hello_frame)
                     continue
@@ -2061,11 +2153,27 @@ async def run_agent_async() -> None:
                         pass
 
         except EnrollmentRejectedError as exc:
+            err_msg = str(exc)
+            if config.get("autoAssignId") and config.get("autoEnroll") and (
+                "already belongs to host" in err_msg.lower()
+                or "trùng" in err_msg.lower()
+                or "disabled" in err_msg.lower()
+                or "expired" in err_msg.lower()
+            ):
+                print(f"[!] {err_msg} -> Tự động sinh khóa RSA-3072 mới và đăng ký lại phiên Agent mới...")
+                agent_private = reset_agent_identity(config, regenerate_key=True)
+                runtime.agent_private = agent_private
+                await asyncio.sleep(config["connectRetrySeconds"])
+                continue
             print("\n" + "!" * 72)
             print(f"[ENROLLMENT REJECTED] {exc}")
             print("!" * 72)
             sys.exit(2)
         except (OSError, ssl.SSLError, ValueError, TimeoutError, EnvelopeCryptoError, asyncio.IncompleteReadError) as exc:
+            if handshake_phase and config.get("autoAssignId") and config.get("autoEnroll") and isinstance(exc, (asyncio.IncompleteReadError, ConnectionResetError, ConnectionAbortedError, EnvelopeCryptoError)):
+                print(f"[!] Handshake bị từ chối với danh tính '{config['agentId']}' ({exc}) -> Tự động sinh private_key mới & đăng ký Agent ID mới...")
+                agent_private = reset_agent_identity(config, regenerate_key=True)
+                runtime.agent_private = agent_private
             # Buffer a metric snapshot while offline so telemetry isn't lost
             try:
                 cycle_start = time.monotonic()
@@ -2093,7 +2201,8 @@ async def run_agent_async() -> None:
 
 
 def run_agent() -> None:
-    asyncio.run(run_agent_async())
+    cli_args = parse_cli_args()
+    asyncio.run(run_agent_async(cli_args))
 
 
 if __name__ == "__main__":

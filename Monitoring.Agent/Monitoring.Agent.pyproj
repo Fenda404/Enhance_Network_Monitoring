@@ -14,7 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Agent.py" />
-    <Compile Include="generate_dev_keys.py" />
+    <Content Include="Agent.spec" />
     <Content Include="config.json" />
     <Content Include="Requirements.txt" />
     <Content Include="keys_README.txt" />

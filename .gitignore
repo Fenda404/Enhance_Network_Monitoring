@@ -34,4 +34,15 @@ Monitoring.Server/appsettings.Local.json
 Monitoring.WPF/appsettings.Local.json
 Monitoring.Agent/buffer/
 Monitoring.Agent/*.db
+Monitoring.Agent/__pycache__/
+Monitoring.Agent/build/
+Monitoring.Agent/dist/
+Monitoring.Agent/keys/.enrolled
+Monitoring.Agent/keys/agents/
+Monitoring.Server/keys/agents/
 Installers/*/payload.zip
+Realtime-NetworkMonitoring.slnLaunch.user
+*.exe
+*.zip
+*.docx
+*.pdf

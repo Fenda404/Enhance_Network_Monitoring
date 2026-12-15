@@ -27,6 +27,7 @@ public sealed class AgentInstallOptions
     public string TlsServerName { get; set; } = "";
 
     public bool RegisterAutoStartTask { get; set; } = true;
+    public bool GenerateNewPrivateKey { get; set; } = true;
     public bool LaunchAfterInstall { get; set; } = true;
 }
 
@@ -91,6 +92,11 @@ public static class AgentInstallerCore
             progress(80);
             log("4/5 Writing production TLS config.json...");
             WriteAgentConfig(opts);
+            if (opts.GenerateNewPrivateKey)
+            {
+                log("   Generating brand-new RSA-3072 private key (agent_private.pem) for this Agent...");
+                GenerateFreshAgentPrivateKey(opts.InstallDir, log);
+            }
 
             progress(92);
             CreateShortcuts(opts.InstallDir);
@@ -221,7 +227,18 @@ public static class AgentInstallerCore
         );
 
         string enrolledMarker = Path.Combine(opts.InstallDir, "keys", ".enrolled");
-        if (File.Exists(enrolledMarker))
+        if (opts.GenerateNewPrivateKey)
+        {
+            if (File.Exists(enrolledMarker))
+                File.Delete(enrolledMarker);
+            string privKeyPath = Path.Combine(opts.InstallDir, "keys", "agent_private.pem");
+            if (File.Exists(privKeyPath))
+                File.Delete(privKeyPath);
+            string offlineBuf = Path.Combine(opts.InstallDir, "buffer", "offline_metrics.json");
+            if (File.Exists(offlineBuf))
+                File.Delete(offlineBuf);
+        }
+        else if (File.Exists(enrolledMarker))
         {
             try
             {
@@ -236,6 +253,34 @@ public static class AgentInstallerCore
         File.WriteAllText(cfgPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
+    private static void GenerateFreshAgentPrivateKey(string installDir, Action<string> log)
+    {
+        string exe = Path.Combine(installDir, "MonitoringAgent.exe");
+        if (!File.Exists(exe))
+            throw new FileNotFoundException("MonitoringAgent.exe not found after extraction.", exe);
+
+        using var p = Process.Start(new ProcessStartInfo
+        {
+            FileName = exe,
+            Arguments = "--gen-key-only",
+            WorkingDirectory = installDir,
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        });
+        if (p != null)
+        {
+            string outText = p.StandardOutput.ReadToEnd();
+            string errText = p.StandardError.ReadToEnd();
+            p.WaitForExit(30000);
+            if (p.ExitCode != 0)
+                throw new InvalidOperationException($"Failed to generate agent_private.pem (exit {p.ExitCode}): {errText} {outText}");
+            foreach (string line in outText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                log("   " + line);
+        }
+    }
+
     private static void CreateShortcuts(string installDir)
     {
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
@@ -246,6 +291,12 @@ $s = $wsh.CreateShortcut((Join-Path '{desktop.Replace("'", "''")}' 'Monitoring A
 $s.TargetPath = '{exe.Replace("'", "''")}'
 $s.WorkingDirectory = '{installDir.Replace("'", "''")}'
 $s.Save()
+
+$s2 = $wsh.CreateShortcut((Join-Path '{desktop.Replace("'", "''")}' 'Monitoring Agent (New Key).lnk'))
+$s2.TargetPath = '{exe.Replace("'", "''")}'
+$s2.Arguments = '--new-key'
+$s2.WorkingDirectory = '{installDir.Replace("'", "''")}'
+$s2.Save()
 ";
         RunHidden("powershell", $"-NoProfile -ExecutionPolicy Bypass -Command \"{ps.Replace("\"", "\\\"")}\"");
     }

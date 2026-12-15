@@ -79,6 +79,7 @@ public partial class MainWindow : Window
                 CustomServerPublicKeyPath = CustomCertRadio.IsChecked == true ? CustomPubKeyBox.Text.Trim() : string.Empty,
                 TlsServerName = TlsNameBox.Text.Trim(),
                 RegisterAutoStartTask = AutoStartChk.IsChecked == true,
+                GenerateNewPrivateKey = NewKeyChk.IsChecked == true,
                 LaunchAfterInstall = LaunchChk.IsChecked == true
             };
 
